@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2025-2026 Fateless.Ai. SkyrimNet's plugin API headers are MIT licensed: include them
+// in any mod, open or closed source. SkyrimNet itself is not open source.
+
 #pragma once
 #include <charconv>
 #include <cstdint>
@@ -7,14 +11,8 @@
 #include <vector>
 
 /**
- * SkyrimNet Public API — typed memory query (v10+).
- *
- * Companion header to PublicAPI.h. Copy both into your SKSE plugin project;
- * PublicAPI.h includes this one.
- *
- * The DLL export itself takes a JSON string, which keeps the ABI stable as new
- * filter fields are added. This header gives you a typed struct and does the
- * serialization inline, so you write ordinary C++ and never touch the JSON:
+ * SkyrimNet Public API: typed memory query (v10+). Companion header to PublicAPI.h; copy both into your plugin.
+ * The DLL export takes a JSON string (stable ABI); this header serializes a typed struct to it inline:
  *
  * @code
  *   MemoryQuery q;
@@ -26,24 +24,12 @@
  *
  *   std::string json = QueryMemoriesForActor(formId, q);
  * @endcode
- *
- * No JSON library is required — the serializer below is self-contained.
  */
 
- /**
-  * Sort order for QueryMemoriesForActor.
-  *
-  * Relevance requires a non-empty contextQuery and ranks by semantic
-  * similarity, equivalent to PublicGetMemoriesForActor's semantic mode — except
-  * that the filters are applied before truncation, not after. With an empty
-  * contextQuery it falls back to GameTimeDesc.
-  *
-  * Like that semantic mode, Relevance can only return memories that are present
-  * in SkyrimNet's vector index: a memory whose embedding has not been generated
-  * yet, or one past the internal candidate cap on a very large store, is not
-  * returned. Use one of the other orders when completeness matters more than
-  * ranking — those run entirely in SQL and see every eligible row.
-  */
+/**
+ * Sort order for QueryMemoriesForActor. Relevance needs a non-empty contextQuery (falls back to GameTimeDesc)
+ * and only sees memories already in the vector index; the other orders run in SQL and see every eligible row.
+ */
 enum class MemoryOrder : uint32_t {
     GameTimeDesc = 0,  // newest first
     GameTimeAsc,
@@ -55,15 +41,8 @@ enum class MemoryOrder : uint32_t {
 };
 
 /**
- * Filter and ordering for an actor's memories.
- *
- * Every include list is OR (a row matches if it has any listed value); every
- * exclude list drops a row that has any listed value. Exclude wins over
- * include where both would apply. An empty list is no constraint.
- *
- * A default-constructed MemoryQuery behaves close to
- * PublicGetMemoriesForActor(formId, 50, ""), so it is cheap to adopt
- * incrementally.
+ * Filter and ordering for an actor's memories. Include lists are OR, exclude lists drop any match and win over
+ * include; an empty list is no constraint. Defaults behave like PublicGetMemoriesForActor(formId, 50, "").
  */
 struct MemoryQuery {
     int maxCount = 50;
@@ -96,11 +75,11 @@ struct MemoryQuery {
 
 namespace SkyrimNetMemoryQueryDetail {
 
-    inline std::string EscapeJSON(const std::string& value) {
-        std::string out;
-        out.reserve(value.size() + 2);
-        for (unsigned char c : value) {
-            switch (c) {
+inline std::string EscapeJSON(const std::string& value) {
+    std::string out;
+    out.reserve(value.size() + 2);
+    for (unsigned char c : value) {
+        switch (c) {
             case '"':  out += "\\\""; break;
             case '\\': out += "\\\\"; break;
             case '\b': out += "\\b";  break;
@@ -114,51 +93,47 @@ namespace SkyrimNetMemoryQueryDetail {
                     out += "\\u00";
                     out += kHex[(c >> 4) & 0xF];
                     out += kHex[c & 0xF];
-                }
-                else {
+                } else {
                     out += static_cast<char>(c);
                 }
-            }
         }
-        return out;
     }
+    return out;
+}
 
-    inline void AppendStringArray(std::string& json, const char* key, const std::vector<std::string>& values) {
-        if (values.empty()) return;
-        json += ",\"";
-        json += key;
-        json += "\":[";
-        for (size_t i = 0; i < values.size(); ++i) {
-            if (i > 0) json += ",";
-            json += "\"" + EscapeJSON(values[i]) + "\"";
-        }
-        json += "]";
+inline void AppendStringArray(std::string& json, const char* key, const std::vector<std::string>& values) {
+    if (values.empty()) return;
+    json += ",\"";
+    json += key;
+    json += "\":[";
+    for (size_t i = 0; i < values.size(); ++i) {
+        if (i > 0) json += ",";
+        json += "\"" + EscapeJSON(values[i]) + "\"";
     }
+    json += "]";
+}
 
-    // std::to_string formats floating point through the C locale, so a mod that
-    // called setlocale(LC_NUMERIC, ...) anywhere in the process would make this
-    // emit "0,4" instead of "0.4" — SkyrimNet would reject the payload as invalid
-    // JSON and the call would return "[]" from then on. std::to_chars always emits
-    // '.' regardless of locale, and round-trips exactly.
-    template <typename T>
-    inline std::string NumberToJSON(T value) {
-        char buffer[64];
-        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
-        if (result.ec != std::errc{}) return "0";
-        return std::string(buffer, result.ptr);
-    }
+// std::to_chars, not std::to_string: the latter is locale-dependent and a setlocale(LC_NUMERIC) anywhere
+// in the process would emit "0,4" and break the JSON.
+template <typename T>
+inline std::string NumberToJSON(T value) {
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    if (result.ec != std::errc{}) return "0";
+    return std::string(buffer, result.ptr);
+}
 
-    template <typename T>
-    inline void AppendOptionalNumber(std::string& json, const char* key, const std::optional<T>& value) {
-        if (!value.has_value()) return;
-        json += ",\"";
-        json += key;
-        json += "\":";
-        json += NumberToJSON(*value);
-    }
+template <typename T>
+inline void AppendOptionalNumber(std::string& json, const char* key, const std::optional<T>& value) {
+    if (!value.has_value()) return;
+    json += ",\"";
+    json += key;
+    json += "\":";
+    json += NumberToJSON(*value);
+}
 
-    inline const char* OrderName(MemoryOrder order) {
-        switch (order) {
+inline const char* OrderName(MemoryOrder order) {
+    switch (order) {
         case MemoryOrder::GameTimeAsc:    return "GameTimeAsc";
         case MemoryOrder::ImportanceDesc: return "ImportanceDesc";
         case MemoryOrder::ImportanceAsc:  return "ImportanceAsc";
@@ -167,18 +142,12 @@ namespace SkyrimNetMemoryQueryDetail {
         case MemoryOrder::Relevance:      return "Relevance";
         case MemoryOrder::GameTimeDesc:
         default:                          return "GameTimeDesc";
-        }
     }
+}
 
 } // namespace SkyrimNetMemoryQueryDetail
 
-/**
- * Serialize a MemoryQuery to the JSON object the DLL export expects.
- *
- * Exposed so you can log or cache the payload; QueryMemoriesForActor calls it
- * for you. Fields left at their defaults are omitted — SkyrimNet applies the
- * same defaults on its side.
- */
+/** Serialize a MemoryQuery to the JSON object the DLL export expects. Fields left at their defaults are omitted. */
 inline std::string MemoryQueryToJSON(const MemoryQuery& q) {
     using namespace SkyrimNetMemoryQueryDetail;
 
@@ -200,8 +169,7 @@ inline std::string MemoryQueryToJSON(const MemoryQuery& q) {
     AppendOptionalNumber(json, "gameTimeAfter", q.gameTimeAfter);
     AppendOptionalNumber(json, "gameTimeBefore", q.gameTimeBefore);
 
-    // Explicit null distinguishes "no constraint" from the default of
-    // active-only, so it is always emitted.
+    // Always emitted: explicit null distinguishes "no constraint" from the active-only default.
     json += ",\"isActive\":";
     json += q.isActive.has_value() ? (*q.isActive ? "true" : "false") : "null";
 

@@ -49,6 +49,11 @@ namespace ConditionEngine::Dials {
     enum class Scope { Global, Actor };
     enum class Clock { Real, Game };     // real seconds while the game runs, or game hours
 
+    // How SkyrimNet hears a rule's "tell". Say and Think are private cues: the actor says a line or has a thought at
+    // once, and only that one prompt has the text (SkyrimNet API 20)
+    enum class TellAs { Memory, Narration, Say, Think };
+    std::string_view TellAsName(TellAs as);
+
     enum class TriggerKind { Game, Event, When, While, Every, Key };
     enum class Edge { Rising, Falling, Both };
     // Send: an SKSE mod event (SendModEvent) for other mods' scripts, not a change of the dial
@@ -129,9 +134,10 @@ namespace ConditionEngine::Dials {
         // action SkyrimNet offers the NPC, described by `description`, eligible where `if` holds).
         std::string description;
         // When the rule fires, tell SkyrimNet: an event in the actor's memory ("{name} had a manic
-        // spell."), or with tellNarration a narrated line the NPC reacts to. {name}, {value}, {label}.
+        // spell."), a narrated line the NPC reacts to, or a private cue (TellAs). {name}, {value}, {label}.
         std::string tell;
-        bool tellNarration = false;
+        TellAs tellAs = TellAs::Memory;
+        bool tellSelf = false;  // "tellTo": "self": only the actor has it, not the people nearby
 
         bool IsAiAction() const { return trigger == TriggerKind::Event && event.starts_with("SkyrimNetAction:"); }
         std::string AiActionName() const { return IsAiAction() ? event.substr(16) : std::string(); }
@@ -183,6 +189,8 @@ namespace ConditionEngine::Dials {
         double Exposed(double raw) const;   // rounded for integer dials
         double Precision() const;
         std::string OptionLabel(double value) const;  // "" when none
+        // As SkyrimNet's templates read it: a number, true / false, or a choice dial's option label
+        nlohmann::json TemplateValue(double value) const;
         // The expression a condition entry stands for
         std::string ConditionExpression(const std::string& text) const;
         bool TracksPlayerOnly() const { return scope == Scope::Actor && track.empty(); }

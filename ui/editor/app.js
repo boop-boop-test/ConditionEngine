@@ -305,7 +305,7 @@
       'SkyrimNet prompts read all dials with get_dials(npc.UUID).'],
     conditions: ['Named conditions',
       'A named condition is a condition with a name (@Name). Mods, dials and you can make named conditions. ' +
-      'No Talk Just Hands, OAR and scripts can use them. SkyrimNet prompts read them with condition_engine(npc.UUID). ' +
+      'No Talk Just Hands, OAR and scripts can use them. SkyrimNet prompts read them with ce_condition(npc.UUID, "Name").value. ' +
       'You can also give a condition a text. NPCs know this text while the condition is true for them.'],
     values: ['Named values',
       'A named value is a number with a name ($name). Some values combine many mods. For example, $hunger gives the value ' +
@@ -776,7 +776,7 @@
   // ── Links between a level and what uses it ──────────────────────────────
   const refRe = (name) => new RegExp('@' + String(name).replace(/[^A-Za-z0-9_]/g, '') + '(?![A-Za-z0-9_])', 'i');
   // Fields of a rule that hold text, not expressions
-  const TEXT_KEYS = new Set(['label', 'description', 'tell', 'tellAs', 'text', 'send', 'sendText', 'event', 'skyrimnet', 'aiAction', 'key', 'form', 'keyword']);
+  const TEXT_KEYS = new Set(['label', 'description', 'tell', 'tellAs', 'tellTo', 'text', 'send', 'sendText', 'event', 'skyrimnet', 'aiAction', 'key', 'form', 'keyword']);
   function exprStrings(rule, fn) {
     for (const k of Object.keys(rule)) {
       if (TEXT_KEYS.has(k)) continue;
@@ -1411,7 +1411,7 @@
       const a = actionOf(r);
       const allowed = t === 'while' ? CONTINUOUS : DISCRETE;
       if (allowed.indexOf(a) < 0) { delete r[a]; delete r.halfLife; delete r.sendNumber; delete r.sendText; r[allowed[0]] = 1; }
-      if (t === 'while') { delete r.for; delete r.tell; delete r.tellAs; }
+      if (t === 'while') { delete r.for; delete r.tell; delete r.tellAs; delete r.tellTo; }
       if (t !== 'on' && t !== 'event' && t !== 'skyrimnet') { delete r.form; delete r.keyword; delete r.text; delete r.other; delete r.otherIf; }
       rerender();
     });
@@ -1490,7 +1490,7 @@
       ['for', 'Undo after a time', 'The change goes back after some seconds or game hours.', trig !== 'while' && act !== 'send'],
       ['cooldown', 'Do not run again for a time', 'A wait after the rule runs.', true],
       ['chance', 'Chance', 'The rule runs only some of the times.', true],
-      ['tell', 'Tell SkyrimNet', 'NPCs get a memory, or an event that they react to.', trig !== 'while'],
+      ['tell', 'Tell SkyrimNet', 'NPCs get a memory or an event, or the NPC says or thinks something at once.', trig !== 'while'],
       ['form', 'The form is', 'An item, a spell or an NPC from your game.', isEvent],
       ['keyword', 'The form has the keyword', 'A keyword from your game.', isEvent],
       ['text', trig === 'event' ? 'The text is' : 'The name is', 'The menu, the animation event or the skill.', isEvent],
@@ -1499,7 +1499,7 @@
     ].filter((o) => o[3]);
     const has = (k) => r[k] !== undefined || extras.has(k);
     const opts = el('div', 'opts');
-    const drop = (k) => () => { delete r[k]; if (k === 'tell') delete r.tellAs; extras.delete(k); rerender(); };
+    const drop = (k) => () => { delete r[k]; if (k === 'tell') { delete r.tellAs; delete r.tellTo; } extras.delete(k); rerender(); };
     const optRow = (key, word, control, block) => {
       const row = el('div', 'opt-row' + (block ? ' block' : ''));
       row.appendChild(el('span', 'on', word));
@@ -1530,9 +1530,22 @@
         const t = input(r.tell, 'wide', '{name} becomes calm.');
         t.title = '{name} is the name of the actor';
         t.addEventListener('input', () => { if (t.value) r.tell = t.value; else delete r.tell; changed(); });
-        const as = select2([['memory', 'as a memory'], ['narration', 'as an event that NPCs react to']], r.tellAs || 'memory');
-        as.addEventListener('change', () => { if (as.value === 'memory') delete r.tellAs; else r.tellAs = as.value; changed(); });
-        optRow(key, word, fields(t, as));
+        const as = select2([['memory', 'as a memory'], ['narration', 'as an event that NPCs react to'],
+          ['say', 'as a cue: the NPC says something now', 'Only this NPC gets the text. SkyrimNet API 20 or newer.'],
+          ['think', 'as a cue: the actor thinks something now', 'Only this actor gets the text. SkyrimNet API 20 or newer.']], r.tellAs || 'memory');
+        const cue = r.tellAs === 'say' || r.tellAs === 'think';
+        as.addEventListener('change', () => {
+          if (as.value === 'memory') delete r.tellAs; else r.tellAs = as.value;
+          if (as.value === 'say' || as.value === 'think') delete r.tellTo;
+          rerender();
+        });
+        const to = select2([['nearby', 'for everyone near'], ['self', 'for this actor only', 'Other NPCs do not know about it.']], r.tellTo || 'nearby');
+        to.addEventListener('change', () => { if (to.value === 'nearby') delete r.tellTo; else r.tellTo = to.value; changed(); });
+        const box = cue ? fields(t, as) : fields(t, as, to);
+        if (cue && snStatus && snStatus.available && !snStatus.cues) {
+          box.appendChild(el('div', 'help warn', 'The installed SkyrimNet (API ' + snStatus.version + ') is too old for this. Nothing occurs.'));
+        }
+        optRow(key, word, box);
       } else if (key === 'form') {
         const types = (trig === 'on' && FORM_TYPES[r.on]) || ITEM_TYPES.concat(['Spell', 'NPC']);
         optRow(key, word, fields(window.CEPicker.formPicker({ value: r.form, formTypes: types, editorIds: false, placeholder: 'Select a form',
@@ -1971,7 +1984,7 @@
     else if (kind === 'choice' && opts.length) rows.push(['Prompt: one option', '{% if get_dials(npc.UUID).' + id + ' == "' + opts[opts.length - 1][1] + '" %} … {% endif %}']);
     else rows.push(['Prompt: at a level or more', '{% if get_dials(npc.UUID).' + id + ' >= 50 %} … {% endif %}']);
     for (const name of Object.keys(j.conditions || {})) {
-      rows.push(['Prompt: @' + name, '{% if default(at(condition_engine(npc.UUID).conditions, "' + name + '"), false) %} … {% endif %}']);
+      rows.push(['Prompt: @' + name, '{% if ce_condition(npc.UUID, "' + name + '").value %} … {% endif %}']);
     }
     rows.push(['Expression', kind === 'toggle' ? '$' + id + ' == 1' : '$' + id + ' >= 50']);
     for (const name of Object.keys(j.conditions || {})) rows.push(['Expression: @' + name, '@' + name]);
@@ -2267,11 +2280,11 @@
   function renderNamedSnippets() {
     const n = named.name;
     const rows = named.kind === 'value'
-      ? [['Prompt: the value', '{{ default(at(condition_engine(npc.UUID).values, "' + n + '"), 0) }}'],
-         ['Prompt: at a level or more', '{% if default(at(condition_engine(npc.UUID).values, "' + n + '"), 0) >= 50 %} … {% endif %}'],
+      ? [['Prompt: the value', '{{ ce_value(npc.UUID, "' + n + '").value }}'],
+         ['Prompt: at a level or more', '{% if ce_value(npc.UUID, "' + n + '").value >= 50 %} … {% endif %}'],
          ['Expression', '$' + n + ' >= 50']]
-      : [['Prompt: only when true', '{% if default(at(condition_engine(npc.UUID).conditions, "' + n + '"), false) %} … {% endif %}'],
-         ['Prompt: only when false', '{% if not default(at(condition_engine(npc.UUID).conditions, "' + n + '"), false) %} … {% endif %}'],
+      : [['Prompt: only when true', '{% if ce_condition(npc.UUID, "' + n + '").value %} … {% endif %}'],
+         ['Prompt: only when false', '{% if not ce_condition(npc.UUID, "' + n + '").value %} … {% endif %}'],
          ['Expression', '@' + n],
          ['Papyrus', 'ConditionEngine.EvaluateNamed(akActor, "' + n + '")']];
     snippetRows($('n-snippets'), rows);
@@ -2736,7 +2749,7 @@
             reply();
             emit('dials_state', snapshot());
             break;
-          case 'skyrimnet': reply({ text: JSON.stringify({ available: true, version: 12, decorators: ['get_dials', 'condition_engine'], actions: ['calmdown'], events: ['dialogue'], knowledge: 2, problems: [], dials: { alarm: values.alarm, wetness: values.wetness } }) }); break;
+          case 'skyrimnet': reply({ text: JSON.stringify({ available: true, version: 22, cues: true, decorators: ['get_dials', 'condition_engine', 'get_dial', 'ce_condition', 'ce_value'], actions: ['calmdown'], events: ['dialogue'], knowledge: 2, problems: [], dials: { alarm: values.alarm, wetness: values.wetness } }) }); break;
           case 'validate': reply(m.json.rules && m.json.rules.some((r) => r.rate !== undefined && r.while === undefined) ? { ok: false, errors: ['rate runs over time, so it needs "while"'] } : {}); break;
           case 'save': {
             const old = dials[m.id.toLowerCase()];

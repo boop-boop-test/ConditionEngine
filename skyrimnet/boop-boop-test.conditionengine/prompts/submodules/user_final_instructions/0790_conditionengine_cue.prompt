@@ -1,0 +1,5 @@
+{# ConditionEngine: the private cue of a dial rule with "tellAs": "say". Only this one reply has it.
+   A "think" cue needs no file: SkyrimNet's thought prompts print their event themselves. #}
+{% if triggeringEvent and triggeringEvent.type == "conditionengine_say" %}
+Say something about this now, in your own words: {{ format_event(triggeringEvent, "verbose") }}
+{% endif %}

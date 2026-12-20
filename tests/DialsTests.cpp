@@ -4,6 +4,7 @@
 #include "../src/Dials/Definition.h"
 #include "../src/Dials/Engine.h"
 #include "../src/Dials/OarValues.h"
+#include "../src/SkyrimNet/Requests.h"
 
 #include <cctype>
 #include <cmath>
@@ -609,6 +610,22 @@ namespace {
         Check(HasError(R"({"rules": [{"while": true, "rate": 1, "tell": "hi"}]})", "does not work with"), "tell with while");
         Check(HasError(R"({"rules": [{"skyrimnet": "", "set": 1}]})", "event type"), "skyrimnet needs a type");
 
+        // Who hears a "tell", and how
+        auto tells = Parse("tells", R"({"scope": "actor", "track": "IsFollower", "rules": [
+            {"event": "A", "add": 1, "tell": "a"},
+            {"event": "B", "add": 1, "tell": "b", "tellTo": "self"},
+            {"event": "C", "add": 1, "tell": "c", "tellAs": "say"},
+            {"event": "D", "add": 1, "tell": "d", "tellAs": "Think"},
+            {"event": "E", "add": 1, "tell": "e", "tellAs": "narration", "tellTo": "nearby"}]})");
+        Check(tells.rules[0].tellAs == TellAs::Memory && !tells.rules[0].tellSelf, "a tell is a memory for the people nearby");
+        Check(tells.rules[1].tellAs == TellAs::Memory && tells.rules[1].tellSelf, "tellTo self");
+        Check(tells.rules[2].tellAs == TellAs::Say && tells.rules[3].tellAs == TellAs::Think, "tellAs say and think");
+        Check(tells.rules[4].tellAs == TellAs::Narration && !tells.rules[4].tellSelf, "tellAs narration, tellTo nearby");
+        const auto tellsAgain = ParseDial("tells", tells.ToJson(), "test");
+        Check(tellsAgain.def && tellsAgain.def->ToJson() == tells.ToJson(), "tell keys survive a round trip: " + tells.ToJson().dump());
+        Check(HasError(R"({"rules": [{"event": "A", "set": 1, "tell": "a", "tellAs": "shout"}]})", "narration, say or think"), "an unknown tellAs");
+        Check(HasError(R"({"rules": [{"event": "A", "set": 1, "tell": "a", "tellTo": "everyone"}]})", "nearby or self"), "an unknown tellTo");
+
         // Bio hooks: "skyrimnet": {hook: text} on a level
         auto grudge = Parse("grudge", R"({
             "scope": "actor", "track": "!IsPlayer",
@@ -653,6 +670,70 @@ namespace {
         Check(Get(e, "manic", kLydia) == 0, "the AI action calmed her");
         host.flags["Manic"][kLydia] = false;
         Check(!e.Eligible("manic", 2, kLydia), "not offered once calm");
+
+        Define(e, tells);
+        host.flags["IsFollower"][kLydia] = true;
+        e.TakeNotes();
+        for (const auto* name : {"B", "C"}) e.OnModEvent(name, act);
+        notes = e.TakeNotes();
+        Check(notes.size() == 2 && notes[0].self && notes[0].as == TellAs::Memory && !notes[1].self && notes[1].as == TellAs::Say,
+              "notes carry who hears them, and how");
+    }
+
+    // ── What SkyrimNet's templates and action files ask for (src/SkyrimNet/Requests) ──
+    void RequestTests() {
+        using namespace ConditionEngine::SkyrimNet;
+        const auto ok = ParseRequest(R"([3734301287398346584, "Soaked"])", '@');
+        Check(ok.Ok() && ok.actor == 3734301287398346584ull && ok.what == "Soaked" && ok.fallback.is_null() && !ok.IsFormId(),
+              "an actor and a name");
+        Check(ParseRequest(R"([17000000000000000001, "x"])", '@').actor == 17000000000000000001ull, "a UUID past 2^63");
+        Check(ParseRequest(R"([-1446744073709551615, "x"])", '@').actor == 17000000000000000001ull, "...read as a signed number");
+        Check(ParseRequest(R"(["33D4177D98308F58", "x"])", '@').actor == 0x33D4177D98308F58ull, "a UUID as hex text");
+        const auto form = ParseRequest(R"(["0x14", "x"])", '@');
+        Check(form.actor == 0x14 && form.IsFormId(), "a form ID as hex text");
+
+        // Signs and spaces; a sign belongs to a name only
+        Check(ParseRequest(R"([20, " @Soaked "])", '@').what == "Soaked", "@Name is the name");
+        Check(ParseRequest(R"([20, "$hunger"])", '$').what == "hunger", "$name is the name");
+        Check(ParseRequest(R"([20, "$hunger"])", '@').what == "$hunger", "a value's sign stays in a condition");
+        Check(ParseRequest(R"([20, "@Soaked && $hunger > 60"])", '@').what == "@Soaked && $hunger > 60", "an expression keeps its signs");
+        Check(ParseRequest(R"([20, "$hunger * 2"])", '$').what == "$hunger * 2", "a value expression keeps its signs");
+        Check(IsName("severactions_hunger") && IsName("Mod.Name") && !IsName("a b") && !IsName("a>1") && !IsName(""), "names and expressions");
+
+        // Wrong calls say why, and keep the fallback
+        for (const auto* bad : {"", "nonsense", "{}", "[]", "[20]", R"([20, 5])", R"([20, ""])", R"([20, "  "])", R"([null, "x"])",
+                                R"([0, "x"])", R"(["Lydia", "x"])", R"([1.5, "x"])", R"([true, "x"])", R"([20, "x", 1, 2])"}) {
+            Check(!ParseRequest(bad, '@').Ok(), std::string("refused: ") + bad);
+        }
+        Check(!ParseRequest(nullptr, '@').Ok(), "refused: no arguments");
+        Check(!ParseRequest(("[20, \"" + std::string(kMaxRequestText + 1, 'x') + "\"]").c_str(), '@').Ok(), "refused: too long");
+        Check(ParseRequest(R"([null, "x", 5])", '@').fallback == 5, "a wrong actor keeps the fallback");
+
+        // No answer: the fallback, as the type it was written
+        const auto with = NoAnswer(ParseRequest(R"([20, "x", 12.5])", '$'), 0, "why");
+        Check(with["value"] == 12.5 && with["found"] == false && with["error"] == "why", "the fallback is the value");
+        Check(NoAnswer(ok, false, "")["value"] == false, "no fallback");
+
+        // Dials, typed
+        const auto wet = DialAnswer(Parse("wetness", R"({"label": "Wetness", "range": [0, 200], "unit": "%"})"), 50.126);
+        Check(wet["found"] == true && wet["value"] == 50.13 && wet["value"].is_number() && wet["percent"] == 25 && wet["unit"] == "%" &&
+                  wet["label"] == "Wetness" && wet["max"] == 200.0, "a number dial: " + wet.dump());
+        Check(DialAnswer(Parse("t", R"({"kind": "toggle"})"), 1)["value"] == true, "a toggle is true / false");
+        const auto mode = Parse("mode", R"({"options": {"0": "Off", "2": "Battle"}})");
+        Check(DialAnswer(mode, 2)["value"] == "Battle", "a choice dial is its option");
+
+        // ConditionEngine.ChangeDial
+        const auto add = ParseDialChange(R"({"dial": "$grudge", "add": -20, "speaker": "33D4177D98308F58"})");
+        Check(add.Ok() && add.dial == "grudge" && add.action == ActionKind::Add && add.amount == -20 && add.actor == 0, "add to the speaker's dial");
+        const auto other = ParseDialChange(R"({"dial": "grudge", "reset": true, "toggle": false, "set": null, "actor": 3734301287398346584})");
+        Check(other.Ok() && other.action == ActionKind::Reset && other.actor == 3734301287398346584ull, "reset another actor's dial");
+        for (const auto* bad : {"", "[]", "{}", R"({"dial": "x"})", R"({"dial": "", "set": 1})", R"({"dial": "x", "set": 1, "add": 1})",
+                                R"({"dial": "x", "toggle": false})", R"({"dial": "x", "set": 1, "actor": "Lydia"})"}) {
+            Check(!ParseDialChange(bad).Ok(), std::string("ChangeDial refuses ") + bad);
+        }
+        Check(ToDialValue(mode, "battle") == 2.0 && ToDialValue(mode, 2) == 2.0 && ToDialValue(mode, "2") == 2.0, "an option or its number");
+        Check(ToDialValue(mode, true) == 1.0 && ToDialValue(mode, "off") == 0.0, "true, and an option named Off");
+        Check(!ToDialValue(mode, "Formal") && !ToDialValue(mode, "") && !ToDialValue(mode, nullptr) && !ToDialValue(mode, "12abc"), "no such value");
     }
 
     // ── send: rules that send SKSE mod events ───────────────────────────────
@@ -939,6 +1020,7 @@ void RunDialsTests(void (*check)(bool ok, const std::string& what)) {
     PublishTests();
     PersistenceTests();
     SkyrimNetTests();
+    RequestTests();
     SendTests();
     OarTests();
     VampireTests();

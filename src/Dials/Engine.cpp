@@ -486,7 +486,7 @@ namespace ConditionEngine::Dials {
             }
             if (!rule.tell.empty()) {
                 const auto option = def.OptionLabel(current);
-                notes_.push_back({def.id, subject ? subject : kPlayer, rule.tell, rule.tellNarration, current,
+                notes_.push_back({def.id, subject ? subject : kPlayer, rule.tell, rule.tellAs, rule.tellSelf, current,
                                   option.empty() ? def.label : option});
             }
             auto& st = compiled.state[key];
@@ -516,7 +516,7 @@ namespace ConditionEngine::Dials {
         if (!rule.tell.empty()) {
             const double exposed = def.Exposed(RawValue(dial, key));
             const auto option = def.OptionLabel(exposed);
-            notes_.push_back({def.id, subject ? subject : kPlayer, rule.tell, rule.tellNarration, exposed,
+            notes_.push_back({def.id, subject ? subject : kPlayer, rule.tell, rule.tellAs, rule.tellSelf, exposed,
                               option.empty() ? def.label : option});
         }
         auto& st = compiled.state[key];

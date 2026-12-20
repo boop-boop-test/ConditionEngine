@@ -85,7 +85,8 @@ namespace ConditionEngine::Dials {
         std::string id;
         ActorKey actor = 0;  // who it is about (the player for global dials fired by keys and timers)
         std::string text;    // as written: {name}, {value}, {label} are filled in by the game layer
-        bool narration = false;
+        TellAs as = TellAs::Memory;
+        bool self = false;   // only the actor has it
         double value = 0;
         std::string label;   // the dial's label, or a choice dial's option
     };

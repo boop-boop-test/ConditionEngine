@@ -1,7 +1,8 @@
-{# ConditionEngine: hints for the action drill-down, which does not show world knowledge.
+{# ConditionEngine: hints for the action choice. With actions v1 that is the action drill-down (render mode "action").
+   With actions v2 the NPC chooses in the dialogue prompt, so the hints are in the full bio.
    The text of each level that is true for this actor and has a "action" text (ConditionEngine editor, ce ui).
    Nothing when no level holds. #}
-{% if render_mode == "action" %}
+{% if render_mode == "action" or (render_mode == "full" and default(actions_v2_enabled, false)) %}
 {% set ce_text = default(condition_engine(actorUUID).hook_action, "") %}
 {% if ce_text != "" %}
 ## Needs Right Now

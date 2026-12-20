@@ -138,7 +138,7 @@ namespace ConditionEngine::Dials {
             "label", "enabled", "on", "event", "when", "while", "every", "key", "edge", "form", "keyword", "text",
             "menu", "anim", "skill", "other", "otherIf", "if", "actor", "set", "add", "multiply", "toggle", "reset",
             "cycle", "rate", "approach", "for", "halfLife", "clock", "cooldown", "chance", "skyrimnet", "aiAction",
-            "description", "tell", "tellAs", "send", "sendNumber", "sendText"};
+            "description", "tell", "tellAs", "tellTo", "send", "sendNumber", "sendText"};
 
         const std::set<std::string, std::less<>> kDialKeys = {
             "label", "description", "category", "icon", "unit", "enabled", "kind", "range", "min", "max", "default",
@@ -306,8 +306,20 @@ namespace ConditionEngine::Dials {
             ReadString(j, "tell", r.tell, errors, where);
             if (auto it = j.find("tellAs"); it != j.end()) {
                 const auto t = it->is_string() ? Lower(it->get<std::string>()) : std::string();
-                if (t == "narration") r.tellNarration = true;
-                else if (t != "memory" && t != "event") errors.push_back(where + ": \"tellAs\" must be memory or narration");
+                if (t == "narration") r.tellAs = TellAs::Narration;
+                else if (t == "say") r.tellAs = TellAs::Say;
+                else if (t == "think") r.tellAs = TellAs::Think;
+                else if (t != "memory" && t != "event") {
+                    errors.push_back(where + ": \"tellAs\" must be memory, narration, say or think");
+                }
+            }
+            if (auto it = j.find("tellTo"); it != j.end()) {
+                const auto t = it->is_string() ? Lower(it->get<std::string>()) : std::string();
+                if (t == "self") r.tellSelf = true;
+                else if (t != "nearby") errors.push_back(where + ": \"tellTo\" must be nearby or self");
+                if (r.tellAs == TellAs::Say || r.tellAs == TellAs::Think) {
+                    warnings.push_back(where + ": \"tellTo\" does nothing with say and think (they are always private)");
+                }
             }
             if (r.IsContinuous() && !r.tell.empty()) {
                 errors.push_back(where + ": \"tell\" does not work with \"while\" (it would tell every tick)");
@@ -407,6 +419,15 @@ namespace ConditionEngine::Dials {
         return n == "dials_changed" || n == "dials_signal" || n.starts_with("skyrimnet:") || n.starts_with("skyrimnetaction:");
     }
     std::string_view TriggerName(TriggerKind kind) { return kTriggerNames[static_cast<std::size_t>(kind)]; }
+
+    std::string_view TellAsName(TellAs as) {
+        switch (as) {
+            case TellAs::Narration: return "narration";
+            case TellAs::Say: return "say";
+            case TellAs::Think: return "think";
+            default: return "memory";
+        }
+    }
 
     bool IsValidId(std::string_view id) {
         if (id.empty() || id.size() > 64) return false;
@@ -509,7 +530,8 @@ namespace ConditionEngine::Dials {
         if (!onlyIf.empty()) j["if"] = onlyIf;
         if (!description.empty()) j["description"] = description;
         if (!tell.empty()) j["tell"] = tell;
-        if (tellNarration) j["tellAs"] = "narration";
+        if (tellAs != TellAs::Memory) j["tellAs"] = TellAsName(tellAs);
+        if (tellSelf) j["tellTo"] = "self";
         switch (actor) {
             case Role::Other: j["actor"] = "other"; break;
             case Role::Player: j["actor"] = "player"; break;
@@ -544,6 +566,15 @@ namespace ConditionEngine::Dials {
         if (options.empty()) return {};
         auto it = options.find(static_cast<int>(std::lround(value)));
         return it == options.end() ? std::string() : it->second;
+    }
+
+    nlohmann::json DialDef::TemplateValue(double value) const {
+        if (kind == Kind::Toggle) return value >= 0.5;
+        if (kind == Kind::Choice) {
+            if (auto optionLabel = OptionLabel(value); !optionLabel.empty()) return optionLabel;
+            return value;
+        }
+        return integer ? std::round(value) : std::round(value * 100.0) / 100.0;
     }
 
     std::string DialDef::ConditionExpression(const std::string& text) const {

@@ -1018,17 +1018,7 @@ namespace ConditionEngine::Dials {
     nlohmann::json Service::DialsFor(ActorKey actor) {
         nlohmann::json out = nlohmann::json::object();
         for (const auto& def : engine_.Definitions()) {
-            const double v = engine_.Get(def.id, actor).value_or(def.defaultValue);
-            switch (def.kind) {
-                case Kind::Toggle: out[def.id] = v >= 0.5; break;
-                case Kind::Choice: {
-                    const auto label = def.OptionLabel(v);
-                    if (label.empty()) out[def.id] = v;
-                    else out[def.id] = label;
-                    break;
-                }
-                default: out[def.id] = def.integer ? std::round(v) : std::round(v * 100.0) / 100.0; break;
-            }
+            out[def.id] = def.TemplateValue(engine_.Get(def.id, actor).value_or(def.defaultValue));
         }
         return out;
     }

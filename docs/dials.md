@@ -134,7 +134,9 @@ default), sender = the actor the rule acted on (the player for global dials fire
 | `text` | Mod events: the string argument; menus: the menu; animations: the tag; skills: the skill |
 | `other` | Events: `player` or `!player` (who the event's other actor is) |
 | `otherIf` | Events: a condition on the event's other actor |
-| `tell`, `tellAs` | Tell SkyrimNet when the rule fires: a memory (default) or `narration` the NPC reacts to. `{name}`, `{value}`, `{label}` |
+| `tell` | Tell SkyrimNet this text when the rule fires. `{name}`, `{value}`, `{label}` are filled in |
+| `tellAs` | `memory` (default), `narration` that NPCs react to, or a private cue: `say` (the NPC says something now), `think` (the actor thinks something now). Cues need SkyrimNet API 20 |
+| `tellTo` | `nearby` (default), or `self`: only the actor knows it |
 | `description` | `aiAction` rules: what the AI reads to decide |
 | `label`, `enabled` | A name for the editor and the log; `false` switches the rule off |
 
@@ -250,7 +252,7 @@ iVRModifier = 0          ; VR: a second button held with it
 
 [SkyrimNet]
 bEnable = true
-fRefreshSeconds = 1.5    ; how fresh condition_engine() answers are
+fRefreshSeconds = 1.5    ; how fresh condition_engine(), ce_condition() and ce_value() answers are
 ```
 
 ## Opening the editor

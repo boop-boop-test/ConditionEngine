@@ -5,9 +5,10 @@
 #include "../Dials/Service.h"
 #include "../Dials/Settings.h"
 #include "ConditionEngine/ConditionEngineAPI.h"
+#include "Requests.h"
 
-// SkyrimNet's devkit header: defines the function pointers, so it is included here only
-#include "SkyrimNetPublicAPI.h"
+// SkyrimNet's plugin header, as it ships (MIT, CppAPI/LICENSE): function pointers, null when the installed SkyrimNet is older
+#include "CppAPI/PublicAPI.h"
 
 #include <condition_variable>
 #include <format>
@@ -24,12 +25,24 @@ namespace ConditionEngine::SkyrimNet {
 
         constexpr const char* kDialsDecorator = "get_dials";
         constexpr const char* kConditionsDecorator = "condition_engine";
+        constexpr const char* kDialDecorator = "get_dial";            // API 18: decorators with several arguments
+        constexpr const char* kConditionDecorator = "ce_condition";
+        constexpr const char* kValueDecorator = "ce_value";
+        constexpr const char* kSayEvent = "conditionengine_say";      // API 20: event types that act on their originator
+        constexpr const char* kThinkEvent = "conditionengine_think";
+        constexpr const char* kChangeDialHandler = "ConditionEngine.ChangeDial";  // API 22: actions v2
         constexpr const char* kKnowledgePrefix = "ConditionEngine: ";
         constexpr auto kForgetAfter = std::chrono::seconds(30);  // an actor nobody asked about for this long
         constexpr std::size_t kMaxActors = 16;
         constexpr auto kFirstAnswerWait = std::chrono::milliseconds(300);
 
+        constexpr std::size_t kMaxAnswers = 256;      // single conditions and values kept
+        constexpr std::size_t kMaxAnswersPerTick = 64;  // read again per refresh
+        constexpr auto kAnswerStale = std::chrono::seconds(5);  // older than this: read it again before the answer
+
         bool g_available = false;
+        bool g_cues = false;  // the say and think event types are registered
+        std::vector<std::string> g_decorators;  // registered
         int g_version = 0;
         std::atomic<bool> g_definitionsDirty{true};
         std::atomic<bool> g_knowledgeDirty{true};
@@ -49,6 +62,23 @@ namespace ConditionEngine::SkyrimNet {
         std::condition_variable g_ready;
         std::unordered_map<RE::FormID, Entry> g_cache;
 
+        // One condition or value that a template asked for, for one actor (ce_condition, ce_value)
+        struct Answer {
+            RE::FormID actor = 0;
+            bool isValue = false;
+            std::string text;
+            bool found = false;
+            nlohmann::json value;
+            std::string error;
+            bool queued = false;
+            Clock::time_point askedAt{};
+            Clock::time_point readAt{};  // zero = never
+        };
+        std::unordered_map<std::string, Answer> g_answers;  // g_mutex
+        std::unordered_set<std::string> g_reported;         // g_mutex: wrong calls already in the log
+        std::unordered_map<std::string, CE_Handle> g_askedConditions;    // expression -> compiled (main thread)
+        std::unordered_map<std::string, CE_ValueHandle> g_askedValues;
+
         // Names worth answering, and compiled values: rebuilt when definitions change (main thread)
         std::vector<std::string> g_conditionNames;
         std::vector<std::pair<std::string, CE_ValueHandle>> g_values;
@@ -66,8 +96,25 @@ namespace ConditionEngine::SkyrimNet {
             if (g_problems.size() > 20) g_problems.erase(g_problems.begin());
         }
 
+        // Any thread. A wrong call in a prompt: one line in the log and in the editor, not one per render
+        void ReportOnce(const std::string& text) {
+            {
+                std::lock_guard lock(g_mutex);
+                if (g_reported.size() >= kMaxAnswers || !g_reported.insert(text).second) return;
+            }
+            if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask([text]() { Problem(text); });
+        }
+
+        void ReleaseAsked() {
+            for (auto& [_, h] : g_askedConditions) ConditionEngine_Release(h);
+            for (auto& [_, h] : g_askedValues) ConditionEngine_ReleaseValue(h);
+            g_askedConditions.clear();
+            g_askedValues.clear();
+        }
+
         // ── Main thread: what condition_engine() answers ─────────────────────
         void RebuildNames() {
+            ReleaseAsked();
             for (auto& [_, h] : g_values) ConditionEngine_ReleaseValue(h);
             g_values.clear();
             g_conditionNames.clear();
@@ -151,6 +198,159 @@ namespace ConditionEngine::SkyrimNet {
             g_ready.notify_all();
         }
 
+        // ── One condition or value at a time (ce_condition, ce_value) ─────────
+        // Main thread. An expression that does not compile is tried again at the next read: its name may come later.
+        void ReadCondition(Answer& a, RE::Actor* actor) {
+            if (IsName(a.text)) {
+                if (const auto r = ConditionEngine_EvaluateNamed(a.text.c_str(), actor); r >= 0) {
+                    a.found = true;
+                    a.value = r == 1;
+                    return;
+                }
+            }
+            auto it = g_askedConditions.find(a.text);
+            if (it == g_askedConditions.end()) {
+                char error[256] = {};
+                const auto h = ConditionEngine_Compile(a.text.c_str(), error, sizeof(error));
+                if (!h) {
+                    a.error = error;
+                    ReportOnce(std::string(kConditionDecorator) + "(\"" + a.text + "\"): " + a.error);
+                    return;
+                }
+                it = g_askedConditions.emplace(a.text, h).first;
+            }
+            a.found = true;
+            a.value = ConditionEngine_Evaluate(it->second, actor) == 1;
+        }
+
+        void ReadValue(Answer& a, RE::Actor* actor) {
+            auto it = g_askedValues.find(a.text);
+            char text[256] = {};
+            if (it == g_askedValues.end()) {
+                const auto h = ConditionEngine_CompileValue(a.text.c_str(), text, sizeof(text));
+                if (!h) {
+                    a.error = text;
+                    ReportOnce(std::string(kValueDecorator) + "(\"" + a.text + "\"): " + a.error);
+                    return;
+                }
+                it = g_askedValues.emplace(a.text, h).first;
+            }
+            CE_ValueSample sample{};
+            sample.structSize = sizeof(sample);
+            if (ConditionEngine_EvaluateValue(it->second, actor, &sample, text, sizeof(text)) == CE_OK && sample.status == CE_VALUE_OK) {
+                a.found = true;
+                a.value = std::round(sample.value * 100.0) / 100.0;
+            } else {
+                a.error = *text ? text : "not available for this actor";
+            }
+        }
+
+        void ReadAnswer(const std::string& key) {
+            Answer a;
+            {
+                std::lock_guard lock(g_mutex);
+                const auto it = g_answers.find(key);
+                if (it == g_answers.end()) return;
+                a = it->second;
+            }
+            a.found = false;
+            a.value = nullptr;
+            a.error.clear();
+            if (g_askedConditions.size() + g_askedValues.size() >= kMaxAnswers) ReleaseAsked();
+            if (auto* actor = Dials::ActorOf(a.actor); !actor) a.error = "the actor is not loaded";
+            else if (a.isValue) ReadValue(a, actor);
+            else ReadCondition(a, actor);
+            {
+                std::lock_guard lock(g_mutex);
+                if (const auto it = g_answers.find(key); it != g_answers.end()) {
+                    a.askedAt = it->second.askedAt;
+                    a.queued = false;
+                    a.readAt = Clock::now();
+                    it->second = std::move(a);
+                }
+            }
+            g_ready.notify_all();
+        }
+
+        // The answers that templates asked for lately, the oldest reads first
+        void RefreshAnswers(Clock::time_point now) {
+            std::vector<std::pair<Clock::time_point, std::string>> due;
+            {
+                std::lock_guard lock(g_mutex);
+                for (auto it = g_answers.begin(); it != g_answers.end();) {
+                    if (now - it->second.askedAt > kForgetAfter) {
+                        it = g_answers.erase(it);
+                    } else {
+                        due.emplace_back(it->second.readAt, it->first);
+                        ++it;
+                    }
+                }
+            }
+            std::ranges::sort(due);
+            if (due.size() > kMaxAnswersPerTick) due.resize(kMaxAnswersPerTick);
+            for (const auto& [_, key] : due) ReadAnswer(key);
+        }
+
+        // SkyrimNet's thread. 0: no such actor in the game (a virtual NPC, or not met yet)
+        RE::FormID FormIdOf(const Request& request) {
+            if (request.IsFormId()) return static_cast<RE::FormID>(request.actor);
+            return PublicUUIDToFormID ? PublicUUIDToFormID(request.actor) : 0;
+        }
+
+        // SkyrimNet's thread
+        std::string AnswerOne(const char* argumentsJson, bool isValue) {
+            const auto request = ParseRequest(argumentsJson, isValue ? '$' : '@');
+            const nlohmann::json otherwise = isValue ? nlohmann::json(0) : nlohmann::json(false);
+            if (!request.Ok()) {
+                ReportOnce(std::string(isValue ? kValueDecorator : kConditionDecorator) + " " + request.error);
+                return NoAnswer(request, otherwise, request.error).dump();
+            }
+            const auto fid = FormIdOf(request);
+            if (!fid) return NoAnswer(request, otherwise, "the actor is not in the game world").dump();
+
+            const auto key = std::format("{:08X}{}{}", fid, isValue ? '$' : '@', request.what);
+            std::unique_lock lock(g_mutex);
+            if (g_answers.size() >= kMaxAnswers && !g_answers.contains(key)) g_answers.clear();
+            auto& entry = g_answers[key];
+            const auto now = Clock::now();
+            entry.actor = fid;
+            entry.isValue = isValue;
+            entry.text = request.what;
+            entry.askedAt = now;
+            if (now - entry.readAt > kAnswerStale) {
+                if (!entry.queued) {
+                    entry.queued = true;
+                    if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask([key]() { ReadAnswer(key); });
+                }
+                g_ready.wait_for(lock, kFirstAnswerWait, [&] {
+                    const auto it = g_answers.find(key);
+                    return it == g_answers.end() || it->second.readAt >= now;
+                });
+            }
+            const auto it = g_answers.find(key);
+            if (it == g_answers.end() || it->second.readAt == Clock::time_point{}) {
+                return NoAnswer(request, otherwise, "not read yet").dump();
+            }
+            if (!it->second.found) return NoAnswer(request, otherwise, it->second.error).dump();
+            return nlohmann::json{{"found", true}, {"value", it->second.value}, {"error", ""}}.dump();
+        }
+
+        // SkyrimNet's thread. Dial values are stored, so no read on the main thread is necessary
+        std::string AnswerDial(const char* argumentsJson) {
+            const auto request = ParseRequest(argumentsJson, '$');
+            const auto no = [&](const std::string& error, bool report) {
+                if (report) ReportOnce(std::string(kDialDecorator) + " " + error);
+                return NoAnswer(request, 0, error).dump();
+            };
+            if (!request.Ok()) return no(request.error, true);
+            auto& engine = Service::Get().GetEngine();
+            const auto def = engine.Find(request.what);
+            if (!def) return no("no dial '" + request.what + "'", true);
+            const auto fid = FormIdOf(request);
+            if (!fid && def->scope == Dials::Scope::Actor) return no("the actor is not in the game world", false);
+            return DialAnswer(*def, engine.Get(def->id, fid).value_or(def->defaultValue)).dump();
+        }
+
         // Any thread: queue a main-thread refresh (once)
         void Queue(RE::FormID fid) {
             {
@@ -211,10 +411,95 @@ namespace ConditionEngine::SkyrimNet {
                 "\"ready\" is false until the first read for an actor arrives. Wrap names in default(): a "
                 "condition whose mod is missing is left out.",
                 [](RE::Actor* actor) -> std::string { return AnswerConditions(actor); });
-            if (!dials) Problem(std::string("decorator ") + kDialsDecorator + " not registered (name taken?)");
-            if (!conditions) Problem(std::string("decorator ") + kConditionsDecorator + " not registered (name taken?)");
-            SKSE::log::info("SkyrimNet bridge: decorators {} {}, {} {}", kDialsDecorator, dials ? "on" : "failed",
-                            kConditionsDecorator, conditions ? "on" : "failed");
+            const auto done = [](const char* name, bool ok) {
+                if (ok) g_decorators.emplace_back(name);
+                else Problem(std::string("decorator ") + name + " not registered (name taken?)");
+            };
+            done(kDialsDecorator, dials);
+            done(kConditionsDecorator, conditions);
+
+            if (g_version >= 18 && PublicRegisterDecoratorArgs) {
+                done(kDialDecorator, PublicRegisterDecoratorArgs(
+                    kDialDecorator,
+                    "ConditionEngine: one dial for this actor. {{ get_dial(npc.UUID, \"wetness\").value }}. The value is a number, "
+                    "true / false for a toggle, or the option label of a choice dial. Also: .percent (0 to 100 of the range), "
+                    ".label, .unit, .min, .max, .found. Third argument: the value when there is no such dial.",
+                    [](const char* arguments) -> std::string { return AnswerDial(arguments); }));
+                done(kConditionDecorator, PublicRegisterDecoratorArgs(
+                    kConditionDecorator,
+                    "ConditionEngine: is one condition true for this actor? A name, {% if ce_condition(npc.UUID, "
+                    "\"Soaked\").value %}, or an expression, {% if ce_condition(npc.UUID, \"$hunger > 60 && Combat\").value %}. "
+                    "Always read .value. Third argument: the value when there is no such condition (false). "
+                    "In an eligibility rule: resultPath: value.",
+                    [](const char* arguments) -> std::string { return AnswerOne(arguments, false); }));
+                done(kValueDecorator, PublicRegisterDecoratorArgs(
+                    kValueDecorator,
+                    "ConditionEngine: one number for this actor. A name, {{ ce_value(npc.UUID, \"hunger\").value }}, or an "
+                    "expression, {{ ce_value(npc.UUID, \"ActorValue(Health, usePercentage=true)\").value }}. Always read .value. "
+                    "Third argument: the value when it is not available (0).",
+                    [](const char* arguments) -> std::string { return AnswerOne(arguments, true); }));
+            }
+            std::string names;
+            for (const auto& name : g_decorators) names += (names.empty() ? "" : ", ") + name;
+            SKSE::log::info("SkyrimNet bridge: decorators {}", names);
+        }
+
+        // Event types that make their originator speak or think at once. Not stored, and in that one prompt only;
+        // the bundle's 0790_conditionengine_cue.prompt prints the cue for a spoken line.
+        void RegisterCues() {
+            if (g_version < 20 || !PublicRegisterEventSchema) return;
+            constexpr const char* fields =
+                R"([{"name": "data", "type": 0, "required": true, "description": "The cue, from a dial rule"}])";
+            constexpr const char* formats =
+                R"({"recent_events": "{{data}}", "raw": "{{data}}", "compact": "{{data}}", "verbose": "{{data}}"})";
+            g_cues = PublicRegisterEventSchema(kSayEvent, "ConditionEngine: say", "A dial rule makes an NPC say something now",
+                                               fields, formats, R"({"ephemeral": true, "shortLived": false, "directed": "speak"})") &&
+                     PublicRegisterEventSchema(kThinkEvent, "ConditionEngine: think", "A dial rule makes someone think something now",
+                                               fields, formats, R"({"ephemeral": true, "shortLived": false, "directed": "think"})");
+            if (!g_cues) Problem("the say and think events are not registered");
+        }
+
+        // An actions v2 file can change a dial: nativeHandler: ConditionEngine.ChangeDial. SkyrimNet runs it on the main thread.
+        bool ChangeDial(std::uint64_t entity, const char* paramsJson) {
+            const auto change = ParseDialChange(paramsJson);
+            const auto fail = [](const std::string& why) {
+                ReportOnce(std::string(kChangeDialHandler) + ": " + why);
+                return false;
+            };
+            if (!change.Ok()) return fail(change.error);
+            auto& service = Service::Get();
+            auto& engine = service.GetEngine();
+            const auto def = engine.Find(change.dial);
+            if (!def) return fail("no dial '" + change.dial + "'");
+            Request who;
+            who.actor = change.actor ? change.actor : entity;
+            const auto fid = FormIdOf(who);
+            if (!fid && def->scope == Dials::Scope::Actor) return false;  // a virtual NPC has no actor dials
+            std::optional<double> amount;
+            if (!change.amount.is_null()) {
+                amount = ToDialValue(*def, change.amount);
+                if (!amount) return fail("dial '" + def->id + "' cannot use " + change.amount.dump());
+            }
+            const std::string cause = "a SkyrimNet action";
+            bool ok = false;
+            switch (change.action) {
+                case Dials::ActionKind::Set: ok = engine.Set(def->id, fid, *amount, cause); break;
+                case Dials::ActionKind::Add: ok = engine.Add(def->id, fid, *amount, cause); break;
+                case Dials::ActionKind::Toggle: ok = engine.Toggle(def->id, fid, cause); break;
+                case Dials::ActionKind::Cycle: ok = engine.Cycle(def->id, fid, static_cast<int>(std::lround(*amount)), cause); break;
+                default: ok = engine.Reset(def->id, fid, cause); break;
+            }
+            service.Publish();
+            return ok;
+        }
+
+        void RegisterHandlers() {
+            if (g_version < 22 || !PublicRegisterNativeActionHandler) return;
+            if (PublicRegisterNativeActionHandler(kChangeDialHandler, {}, ChangeDial)) {
+                SKSE::log::info("SkyrimNet bridge: action handler {}", kChangeDialHandler);
+            } else {
+                Problem(std::string(kChangeDialHandler) + " not registered");
+            }
         }
 
         void RegisterEventCallbacks() {
@@ -291,6 +576,7 @@ namespace ConditionEngine::SkyrimNet {
         void SyncKnowledge() {
             if (!PublicAddWorldKnowledge || !PublicGetWorldKnowledge || !PublicRemoveWorldKnowledge) return;
             if (PublicIsMemorySystemReady && !PublicIsMemorySystemReady()) return;  // try again next tick
+            if (PublicGetTimelineState && PublicGetTimelineState() == 1) return;  // SkyrimNet may still delete entries after the load
             g_knowledgeDirty.store(false);
             std::size_t removed = 0, added = 0;
             try {
@@ -328,11 +614,27 @@ namespace ConditionEngine::SkyrimNet {
         void Tell(std::vector<Dials::Note>&& notes) {
             if (!PublicRegisterEvent) return;
             for (const auto& note : notes) {
+                const bool cue = note.as == Dials::TellAs::Say || note.as == Dials::TellAs::Think;
+                if (cue && !g_cues) {
+                    ReportOnce("dial '" + note.id + "': \"tellAs\": \"" + std::string(Dials::TellAsName(note.as)) +
+                               "\" needs SkyrimNet API 20 (installed: " + std::to_string(g_version) + ")");
+                    continue;
+                }
+                if (note.as == Dials::TellAs::Say && note.actor == kPlayer) {
+                    ReportOnce("dial '" + note.id + "': \"tellAs\": \"say\" needs an NPC, not the player");
+                    continue;
+                }
                 auto* actor = Dials::ActorOf(note.actor);
                 if (!actor || !actor->Is3DLoaded()) continue;  // SkyrimNet only takes loaded actors
                 const auto text = Fill(note.text, note);
-                const char* type = note.narration ? "direct_narration" : "persistent_generic";
-                if (!PublicRegisterEvent(type, text.c_str(), actor->GetFormID(), 0, nullptr, 0)) {
+                const std::uint32_t self = actor->GetFormID();
+                const bool isPrivate = cue || note.self;
+                const char* type = note.as == Dials::TellAs::Say     ? kSayEvent
+                                   : note.as == Dials::TellAs::Think ? kThinkEvent
+                                   : note.as == Dials::TellAs::Narration ? "direct_narration"
+                                                                         : "persistent_generic";
+                const auto id = PublicRegisterEvent(type, text.c_str(), self, 0, isPrivate ? &self : nullptr, isPrivate ? 1 : 0);
+                if (!id && !cue) {  // a cue is never stored, so it has no id
                     Problem("SkyrimNet did not take the event '" + text + "'");
                 }
             }
@@ -367,6 +669,8 @@ namespace ConditionEngine::SkyrimNet {
         };
         RebuildNames();
         RegisterDecorators();
+        RegisterCues();
+        RegisterHandlers();
         RegisterEventCallbacks();
         RegisterActions(false);
         g_definitionsDirty.store(false);
@@ -378,6 +682,7 @@ namespace ConditionEngine::SkyrimNet {
         {
             std::lock_guard lock(g_mutex);
             g_cache.clear();  // last session's actors
+            g_answers.clear();
         }
         g_knowledgeDirty.store(true);
     }
@@ -412,6 +717,7 @@ namespace ConditionEngine::SkyrimNet {
         }
         if (asked.size() > kMaxActors) asked.resize(kMaxActors);
         for (const auto fid : asked) Refresh(fid);
+        RefreshAnswers(now);
     }
 
     bool Available() { return g_available; }
@@ -428,7 +734,8 @@ namespace ConditionEngine::SkyrimNet {
         }
         return {{"available", g_available},
                 {"version", g_version},
-                {"decorators", g_available ? nlohmann::json::array({kDialsDecorator, kConditionsDecorator}) : nlohmann::json::array()},
+                {"decorators", g_decorators},
+                {"cues", g_cues},
                 {"actions", std::move(actions)},
                 {"events", std::move(events)},
                 {"knowledge", Service::Get().KnowledgeEntries().size()},
