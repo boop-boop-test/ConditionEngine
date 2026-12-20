@@ -6,6 +6,7 @@
 #include "ConditionEngine/Availability.h"
 #include "ConditionEngine/EvaluationContext.h"
 #include "ConditionEngine/Explain.h"
+#include "ConditionEngine/Forms.h"
 #include "ConditionEngine/Expression.h"
 #include "ConditionEngine/People.h"
 #include "ConditionEngine/Registry.h"
@@ -520,6 +521,22 @@ CONDITIONENGINE_API uint32_t ConditionEngine_GetCatalog(const char* filterJson, 
         }
     }
     return WriteString(Registry::Get().GetCatalog(filter).dump(), buf, bufSize);
+}
+
+CONDITIONENGINE_API uint32_t ConditionEngine_SearchForms(const char* requestJson, char* buf, uint32_t bufSize) {
+    json request = json::object();
+    if (requestJson && *requestJson) {
+        try {
+            request = json::parse(requestJson);
+        } catch (const std::exception& e) {
+            return WriteString(json{{"error", std::string("invalid request JSON: ") + e.what()}}.dump(), buf, bufSize);
+        }
+    }
+    try {
+        return WriteString(Forms::Search(request).dump(), buf, bufSize);
+    } catch (const std::exception& e) {
+        return WriteString(json{{"error", e.what()}}.dump(), buf, bufSize);
+    }
 }
 
 CONDITIONENGINE_API CE_Result ConditionEngine_RegisterCategory(const char* categoryJson, const char* owner, char* errorBuf,

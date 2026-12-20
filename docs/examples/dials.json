@@ -395,6 +395,59 @@
         }
       },
       "enabled": false
+    },
+    "example_grudge": {
+      "description": "How angry an NPC is with the player after being hit; SkyrimNet knows it, and an apology can end it.",
+      "label": "Grudge",
+      "range": [
+        0,
+        100
+      ],
+      "scope": "actor",
+      "track": "!IsPlayer",
+      "rules": [
+        {
+          "label": "The player hit them",
+          "on": "Hit",
+          "other": "player",
+          "add": 25,
+          "cooldown": 10,
+          "tell": "{name} was hit by the player and won't forget it."
+        },
+        {
+          "label": "Fades over a few game days",
+          "while": true,
+          "clock": "game",
+          "approach": 0,
+          "halfLife": 24
+        },
+        {
+          "label": "The player talks to them",
+          "skyrimnet": "dialogue_player_text",
+          "actor": "other",
+          "add": -3,
+          "cooldown": 30
+        },
+        {
+          "label": "Forgives the player",
+          "aiAction": "ForgivePlayer",
+          "description": "Stop being angry with the player after a sincere apology",
+          "if": "@HoldsGrudge",
+          "set": 0,
+          "tell": "{name} forgives the player."
+        }
+      ],
+      "conditions": {
+        "HoldsGrudge": {
+          "expr": ">= 40",
+          "knowledge": "You are angry with the player for hitting you. You are short with them until they make it right.",
+          "skyrimnet": {
+            "relationships": "{name} resents the player for the hit and does not trust them now.",
+            "speech": "Gives the player short, cold answers."
+          }
+        }
+      },
+      "enabled": false
     }
   }
 }

@@ -172,6 +172,25 @@ window.DIAL_TEMPLATES = [
     }
   },
   {
+    id: 'grudge', title: 'Grudge (SkyrimNet)', blurb: 'An NPC that the player hits becomes angry with the player. SkyrimNet knows this. Talk makes it smaller, the anger goes away in some game days, and an apology can end it.',
+    json: {
+      label: 'Grudge', range: [0, 100], scope: 'actor', track: '!IsPlayer',
+      description: 'How angry this NPC is with the player',
+      rules: [
+        { label: 'The player hits the NPC', on: 'Hit', other: 'player', add: 25, cooldown: 10,
+          tell: '{name} was hit by the player and does not forget it.' },
+        { label: 'The anger goes away slowly', while: true, clock: 'game', approach: 0, halfLife: 24 },
+        { label: 'The player talks to the NPC', skyrimnet: 'dialogue_player_text', actor: 'other', add: -3, cooldown: 30 },
+        { label: 'The NPC forgives the player', aiAction: 'ForgivePlayer', description: 'Stop being angry with the player after a sincere apology',
+          if: '@HoldsGrudge', set: 0, tell: '{name} forgives the player.' }
+      ],
+      conditions: {
+        HoldsGrudge: { expr: '>= 40', knowledge: 'You are angry with the player because the player hit you. You give short answers to the player until the player makes it right.',
+          skyrimnet: { relationships: '{name} resents the player for the hit and does not trust them now.', speech: 'Gives the player short, cold answers.' } }
+      }
+    }
+  },
+  {
     id: 'blank', title: 'Empty', blurb: 'A number from 0 to 100, with no rules.',
     json: { label: 'New dial', range: [0, 100], rules: [] }
   }

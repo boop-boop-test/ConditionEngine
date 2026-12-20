@@ -16,6 +16,11 @@
 
 #include <nlohmann/json.hpp>
 
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
 namespace ConditionEngine::SkyrimNet {
 
     void Install();         // main thread, after the dials started (once)
@@ -23,5 +28,13 @@ namespace ConditionEngine::SkyrimNet {
     void Tick();            // main thread, from the dials tick
     bool Available();
     nlohmann::json Status();  // for the editor: version, what is registered, last problems
+
+    // For the editor: ask SkyrimNet which of `knowledge` (condition names) each actor gets, and say which of
+    // `actions` ConditionEngine offers each actor. Main thread; SkyrimNet is asked on a worker thread, and `done`
+    // runs on the main thread with
+    // {"available", "knowledgeRegistered": {Name: bool}, "actionsRegistered": {Name: bool},
+    //  "actors": [{"actor": "0x14", "knowledge": {Name: {"skyrimnet": bool, "condition": bool}}, "actions": {Name: bool}}]}
+    void Check(std::vector<std::uint32_t> actors, std::vector<std::string> knowledge, std::vector<std::string> actions,
+               std::function<void(nlohmann::json)> done);
 
 } // namespace ConditionEngine::SkyrimNet

@@ -102,10 +102,13 @@ namespace ConditionEngine::Dials {
         s.tickMs = std::clamp(static_cast<int>(ReadDouble("Dials", "iTickMs", s.tickMs)), 50, 2000);
         s.maxCatchUpHours = std::max(0.0, ReadDouble("Dials", "fMaxCatchUpHours", s.maxCatchUpHours));
         s.trackInterval = std::clamp(ReadDouble("Dials", "fTrackSeconds", s.trackInterval), 0.1, 60.0);
+        s.spreadTicks = std::clamp(static_cast<int>(ReadDouble("Dials", "iSpreadTicks", s.spreadTicks)), 1, 10);
         if (const auto hotkey = ReadString("Editor", "iHotkey", ""); !hotkey.empty()) s.editorKey = ParseCombo(hotkey);
         s.vrButton = ReadKey("Editor", "iVRButton", 0);
         s.vrModifier = ReadKey("Editor", "iVRModifier", 0);
         s.pauseGame = ReadBool("Editor", "bPauseGame", s.pauseGame);
+        s.uiScale = ReadDouble("Editor", "fUIScale", s.uiScale);
+        if (s.uiScale != 0.0) s.uiScale = std::clamp(s.uiScale, 1.0, 3.0);
         s.verbose = ReadBool("Dials", "bVerbose", s.verbose);
         s.skyrimNet = ReadBool("SkyrimNet", "bEnable", s.skyrimNet);
         s.skyrimNetRefresh = std::clamp(ReadDouble("SkyrimNet", "fRefreshSeconds", s.skyrimNetRefresh), 0.25, 30.0);

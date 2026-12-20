@@ -33,7 +33,7 @@ namespace ConditionEngine {
     //   steps(x, t1, t2, ...): how many of the thresholds x has reached (x >= t)
     class MathValue : public Value {
     public:
-        enum class Op { Add, Sub, Mul, Div, Neg, Min, Max, Clamp, Abs, Lerp, Piecewise, Steps };
+        enum class Op { Add, Sub, Mul, Div, Neg, Min, Max, Clamp, Abs, Lerp, Piecewise, Steps, OrElse };
 
         MathValue(Op op, std::vector<std::shared_ptr<const Value>> args);
 

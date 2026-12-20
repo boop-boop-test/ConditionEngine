@@ -19,6 +19,18 @@ namespace ConditionEngine::Forms {
     // quests...) unless powerofthree's Tweaks is installed.
     RE::TESForm* LookupAny(const std::string& text);
 
+    // "0x12EB7|Skyrim.esm" for a form from a plugin; empty for a form made in game (it has no file).
+    std::string KeyOf(const RE::TESForm* form);
+
+    // Finds loaded forms for a picker (main thread). Request:
+    //   {"formTypes": ["Keyword", "Weapon", ...], "query": "fire", "limit": 60, "nearby": true, "keys": [...]}
+    // Type names are the catalog's formTypes (Faction, Race, NPC, Keyword, Location, Spell, MagicEffect, Armor,
+    // Weapon, Potion, ...). A match at the start of the name or editor ID comes first; with "nearby", the forms
+    // that actors near the player carry (faction, race, keywords, base, location) come before all others.
+    // "keys" also resolves those form strings to names (for the labels of values already picked).
+    // Reply: {"items": [{key, name, editorId, plugin, type, nearby}], "total", "labels": {key: {name, plugin, type}}}
+    nlohmann::json Search(const nlohmann::json& request);
+
     // Resolve either a form string or an editor ID to a form of type T.
     template <class T>
     T* LookupForm(const std::string& idOrEditorId) {

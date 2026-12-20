@@ -48,7 +48,7 @@ with a digit, and is also its ConditionEngine value: `$MyMod_Alarm`. Prefix name
 | `thresholds` | | Numbers; a rate that crosses one sends `Dials_Changed` |
 | `precision` | range / 200 | The smallest change worth publishing to ConditionEngine |
 | `provides`, `priority` | | Feed combined ConditionEngine values, e.g. `"provides": ["hunger"]` makes the dial a `$hunger` source |
-| `conditions` | | Named conditions: `{"Name": "expression"}`, or `{"Name": {"expr": "...", "knowledge": "..."}}` to give SkyrimNet NPCs knowledge while it is true |
+| `conditions` | | Named conditions: `{"Name": "expression"}`, or `{"Name": {"expr": "...", "knowledge": "...", "skyrimnet": {"speech": "..."}}}`: SkyrimNet knowledge, and text in the character bio, while it is true ([skyrimnet.md](skyrimnet.md)) |
 | `enabled` | `true` | `false` keeps the dial (and its value) but runs no rules |
 | `rules` | `[]` | See below |
 
@@ -110,7 +110,7 @@ default), sender = the actor the rule acted on (the player for global dials fire
 
 - Only rules that fire once can send: `on`, `event`, `when`, `every`, `key`, `skyrimnet`, `aiAction`. Not
   `while` (it would send every tick), and not with `for` (a sent event cannot be undone).
-- Events go out at the start of the next tick (`iTickMs`), never at once. Two dials that answer each other's
+- Events go out at the start of the next cycle (`iTickMs`), never at once. Two dials that answer each other's
   events go one round per tick instead of looping; `cooldown` slows them down further.
 - A dial does not hear the events its own rules send. Other dials do.
 - Rules send at most 32 mod events between two ticks. The rest are dropped, and the editor's activity list and
@@ -157,9 +157,46 @@ default), sender = the actor the rule acted on (the player for global dials fire
 | `MenuOpen` / `MenuClose` | the player | | | text = menu (`InventoryMenu`, `Dialogue Menu`) |
 | `Animation` | the player | | | text = tag (`JumpUp`, `weaponSwing`) |
 | `SkillUp` | the player | | | text = skill (`OneHanded`) |
+| `VampireFeed` | the vampire who fed (the player or an NPC) | the one fed on | | number = 1 when lethal, if the mod said so |
 
 For actor dials an event only counts when its actor has the dial (`track`). Global dials hear every actor's
 events; use `if` (`"if": "IsPlayer"`) to narrow them.
+
+### Vampire feeding
+
+`VampireFeed` fires once per feed, from:
+
+- the Papyrus event `OnVampireFeed`, which vanilla feeding sends for the player and Vampire Feed Proxy sends for any
+  feeder (so every mod that feeds through the proxy, such as Devour, and any vampire overhaul it supports);
+- Vampire Feed Proxy's `NpcVampireFeed` mod event, for NPC feeds (its number says whether the feed was lethal).
+
+The same feeder and target within 5 seconds is one feed. ConditionEngine watches Papyrus events only for
+`OnVampireFeed`, and only while a rule uses `VampireFeed`: other events cost one pointer comparison.
+
+Two dials are built in, per actor, for every actor with the `Vampire` keyword (the player too, while a vampire):
+
+| Dial | Range | Set by | Then |
+|---|---|---|---|
+| `vampire_feeding` (`@VampireFeeding`) | toggle, 0 / 1 | `VampireFeed`: 1 | back to 0 10 seconds later; not saved |
+| `vampire_fed` (`@VampireJustFed` at 0.75+) | 0 to 1 | `VampireFeed`: 1 | falls by 1/24 a game hour (0 after a game day, one vanilla vampire stage); saved |
+
+They are ordinary dials: the editor shows them, a player can make their own copy (a longer fade, other actors),
+and a preset file that defines `vampire_fed` replaces the built-in one.
+
+## Cost
+
+- **Events**: ConditionEngine listens for each game event once and drops it at once unless an enabled rule uses
+  it. Keys are checked only for bound keys; `VampireFeed` costs one comparison per Papyrus event.
+- **Who**: an actor dial runs for loaded actors that pass its `track`, checked again every `fTrackSeconds` per actor.
+- **When**: each dial runs its `while` and `when` rules for each actor once per `iTickMs` (200 ms), but not all in
+  one frame: the 200 ms are cut into frame-long slices (12) and every dial and actor pair has a slice of its own.
+  Each frame runs the pairs whose slices the clock passed, so a frame does about a twelfth of the work; a slow frame
+  runs the slices it skipped. A rate counts the time since that pair's last run, so values move at the right speed.
+  Event rules (`on`, `event`, `key`, SkyrimNet) run when the event comes, and `every` timers run every tracked
+  actor on the frame they fall due.
+- **Very many NPCs**: `iSpreadTicks = 3` runs each NPC once every three cycles (600 ms) instead; the player and
+  global dials still run every cycle, and a `when` on an NPC notices a change up to that much later.
+- **Publishing**: a change reaches other mods only when it passes the dial's `precision`.
 
 ## Changes
 
@@ -187,25 +224,27 @@ Values are saved per game, and kept for a name nobody defines (yet) so a mod tha
 | SkyrimNet prompts | `{{ get_dials(npc.UUID).wetness }}`, `{% if get_dials(npc.UUID).manic %}` ([skyrimnet.md](skyrimnet.md)) |
 | Papyrus | `Dials.GetValue("wetness", akActor)`, `Dials.SetValue`, `Dials.Signal("MyMod_Start")`, `Dials.Define(id, json)`; the mod event `Dials_Changed` |
 | C API | `ConditionEngine_DefineDial`, `GetDial`, `SetDial`, `AddDial`, `ResetDial`, `SignalDials`, `SubscribeDials`, `OpenEditor` (`ConditionEngineAPI.h`) |
-| Console | `ce dials` (list), `ce dials set wetness 80`, `ce dials signal Bard_Start`, `ce dials log`, `ce dials skyrimnet`, `ce ui` |
+| Console | `ce dials` (list), `ce dials set wetness 80`, `ce dials signal Bard_Start`, `ce dials log`, `ce dials skyrimnet`, `ce dials check grudge`, `ce ui` |
 
 Starter ideas live in the editor under **+ New dial** and in [examples/dials.json](examples/dials.json): combat
 alarm, fades with hunger, on / off by events, wetness, adrenaline, kills today, hours awake, fear per NPC, mode
-switch, on fire for a while, sneak tension, smoothed cold, gifts per follower, manic spells and annoyance (both
-with SkyrimNet).
+switch, on fire for a while, sneak tension, smoothed cold, gifts per follower, manic spells, annoyance and a grudge
+(all three with SkyrimNet).
 
 ## Settings (`ConditionEngine.ini`)
 
 ```ini
 [Dials]
-iTickMs = 200            ; how often rules run (50-2000)
+iTickMs = 200            ; how often each dial runs its rules per actor (50-2000), spread over the frames
 fMaxCatchUpHours = 48    ; the longest game-time gap a game-clock rule makes up
 fTrackSeconds = 2        ; how often "track" is checked again per actor
+iSpreadTicks = 1         ; NPCs run actor dials once every n cycles (3: every 600 ms)
 bVerbose = false         ; log every notified change
 
 [Editor]
 iHotkey = Shift+F10      ; the key that opens the editor: Shift+F10, Ctrl+Alt+K, Insert, 0x44; 0 = none
 bPauseGame = true
+fUIScale = 0             ; the editor's size: 1 = 100 %, 2 = 200 % (1-3); 0 = by the screen height (200 % at 4K)
 iVRButton = 0            ; VR: a controller button that opens it (1 B/Y, 2 grip, 7 A/X, 32 stick, 33 trigger, 35 touchpad)
 iVRModifier = 0          ; VR: a second button held with it
 
@@ -216,9 +255,15 @@ fRefreshSeconds = 1.5    ; how fresh condition_engine() answers are
 
 ## Opening the editor
 
+The tutorial [An NPC who holds a grudge](tutorial-grudge.md) walks through the editor with screenshots.
+
 Shift+F10 opens the editor (also `ce ui` in the console, `Dials.OpenEditor()` and `ConditionEngine_OpenEditor`).
 Change the key in the editor itself (**Key to open … Change** at the bottom of the sidebar: push a key, with Shift / Ctrl /
 Alt if you like, or pick one, or none). Choosing one there saves it in `User/User.json` and applies at once; it wins over `[Editor] iHotkey`.
+
+The editor sizes itself by the screen height: 100 % at 1080p, 133 % at 1440p, 200 % at 4K. **Size** at the bottom of
+the sidebar picks another size (100 % to 300 %); the choice is saved in `User/User.json` and wins over
+`[Editor] fUIScale`.
 
 - **With InputManager installed**, the key is the InputManager action `ConditionEngine_OpenEditor` ("Open the
   ConditionEngine editor"). The ini key is only its first binding; rebind it in InputManager's menu, a gamepad

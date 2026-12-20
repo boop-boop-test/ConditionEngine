@@ -3,6 +3,8 @@
 #include "OarValues.h"
 #include "Settings.h"
 
+#include "ConditionEngine/Presets.h"
+
 #include <format>
 #include <fstream>
 #include <sstream>
@@ -87,10 +89,16 @@ namespace ConditionEngine::Dials {
         started_ = true;
         const auto& settings = GetSettings();
         engine_.SetTrackInterval(settings.trackInterval);
+        engine_.SetSpreadTicks(settings.spreadTicks);
         engine_.SetMaxCatchUpHours(settings.maxCatchUpHours);
+        // One cycle (iTickMs) in slices of about a frame: each frame runs the dial and actor pairs whose slice
+        // the clock passed, so the work of a cycle is spread over its frames instead of landing in one
+        slices_ = std::clamp(settings.tickMs / kFrameMs, 1, 64);
+        sliceMs_ = static_cast<double>(settings.tickMs) / slices_;
+        engine_.SetSlices(slices_);
         ReloadFiles();
 
-        const auto interval = std::chrono::milliseconds(settings.tickMs);
+        const auto interval = std::chrono::milliseconds(slices_ > 1 ? kFrameMs : settings.tickMs);
         std::thread([this, interval]() {
             for (;;) {
                 std::this_thread::sleep_for(interval);
@@ -113,6 +121,20 @@ namespace ConditionEngine::Dials {
     std::map<std::string, nlohmann::json> Service::ReadDialFiles(std::vector<std::string>& errors,
                                                                  std::map<std::string, std::string>& sources) {
         std::map<std::string, nlohmann::json> out;
+        // Dials built into the DLL (presets/*.json in the repository) come first; a file may replace one
+        constexpr std::string_view kBuiltIn = " (built in)";
+        for (const auto& [name, root] : ParseBuiltinPresets()) {
+            const auto* dials = DialsOf(root);
+            if (!dials) continue;
+            const auto stem = std::filesystem::path(name).stem().string() + std::string(kBuiltIn);
+            for (const auto& [id, j] : dials->items()) {
+                if (id.starts_with('_') || id.starts_with('$')) continue;
+                const auto key = Lower(id);
+                out[key] = j;
+                out[key]["$id"] = id;
+                sources[key] = stem;
+            }
+        }
         std::error_code ec;
         const auto dir = DataDirectory();
         if (!std::filesystem::is_directory(dir, ec)) return out;
@@ -134,7 +156,7 @@ namespace ConditionEngine::Dials {
             for (const auto& [id, j] : dials->items()) {
                 if (id.starts_with('_') || id.starts_with('$')) continue;
                 const auto key = Lower(id);
-                if (auto it = sources.find(key); it != sources.end()) {
+                if (auto it = sources.find(key); it != sources.end() && !it->second.ends_with(kBuiltIn)) {
                     errors.push_back(name + ": dial '" + id + "' replaces the one in " + it->second + ".json");
                 }
                 out[key] = j;
@@ -553,10 +575,14 @@ namespace ConditionEngine::Dials {
         if (!player || !player->Is3DLoaded()) return;
 
         const auto now = std::chrono::steady_clock::now();
-        double realDt = lastTick_.time_since_epoch().count() == 0
-                            ? 0.0
-                            : std::chrono::duration<double>(now - lastTick_).count();
+        const bool first = lastTick_.time_since_epoch().count() == 0;
+        double realDt = first ? 0.0 : std::chrono::duration<double>(now - lastTick_).count();
         lastTick_ = now;
+        // The slices the clock passed since the last call (paused or not: "when" rules still look while paused)
+        sliceDebt_ = first ? 1.0 : sliceDebt_ + realDt * 1000.0 / sliceMs_;
+        sliceDebt_ = std::min(sliceDebt_, static_cast<double>(slices_ * std::max(1, GetSettings().spreadTicks)));
+        const auto steps = static_cast<std::uint32_t>(sliceDebt_);
+        sliceDebt_ -= steps;
         realDt = std::min(realDt, 1.0);  // a hitch or a loading screen is not a second of rain
         if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) realDt = 0.0;
 
@@ -571,11 +597,16 @@ namespace ConditionEngine::Dials {
                 if (actor && !actor->IsDeleted() && actor->GetFormID() != kPlayer) loaded.push_back(actor->GetFormID());
             }
         }
-        if (const auto dropped = engine_.DroppedSends()) {
+        const auto dropped = engine_.DroppedSends();  // in the cycle that may end in this call
+        if (!engine_.Tick(realDt, gameHours, loaded, steps)) {
+            Publish();
+            return;
+        }
+        // A new cycle: the mod events rules sent in the last one go out (one round per cycle)
+        if (dropped) {
             SKSE::log::warn("Dials: dropped {} mod events that rules sent: at most {} in one tick", dropped, kMaxSendsPerTick);
         }
         FlushSends();
-        engine_.Tick(realDt, gameHours, loaded);
         Publish();
         if (onTick) onTick();
     }
@@ -771,7 +802,39 @@ namespace ConditionEngine::Dials {
             log.push_back({{"t", e.time}, {"id", e.id}, {"actor", ActorName(e.actor)}, {"from", e.from}, {"to", e.to},
                            {"cause", e.cause}});
         }
-        return {{"values", values}, {"actors", actors}, {"log", log}, {"inGame", session_.load()}};
+        nlohmann::json rules = nlohmann::json::object();
+        for (const auto& def : engine_.Definitions()) {
+            nlohmann::json ages = nlohmann::json::array();
+            for (const auto& age : engine_.RuleAges(def.id)) ages.push_back(age ? nlohmann::json(*age) : nlohmann::json(nullptr));
+            rules[def.id] = std::move(ages);
+        }
+        return {{"values", values}, {"actors", actors}, {"log", log}, {"rules", rules}, {"inGame", session_.load()}};
+    }
+
+    void Service::NoteSeen(bool menu, const std::string& name) {
+        if (name.empty() || name.size() > 128) return;
+        std::lock_guard lock(seenMutex_);
+        auto& map = menu ? seenMenus_ : seenEvents_;
+        if (map.size() >= 500 && !map.contains(name)) return;  // a mod that makes a new name each time
+        auto& s = map[name];
+        ++s.count;
+        s.last = std::chrono::steady_clock::now();
+    }
+
+    nlohmann::json Service::Seen() {
+        std::lock_guard lock(seenMutex_);
+        const auto now = std::chrono::steady_clock::now();
+        auto list = [&](const std::unordered_map<std::string, SeenName>& map) {
+            std::vector<std::pair<std::string, SeenName>> rows(map.begin(), map.end());
+            std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.last > b.second.last; });
+            nlohmann::json out = nlohmann::json::array();
+            for (const auto& [name, s] : rows) {
+                out.push_back({{"name", name}, {"count", s.count},
+                               {"ago", std::chrono::duration<double>(now - s.last).count()}});
+            }
+            return out;
+        };
+        return {{"modEvents", list(seenEvents_)}, {"menus", list(seenMenus_)}};
     }
 
     nlohmann::json Service::Describe(const std::string& id) {
@@ -799,6 +862,30 @@ namespace ConditionEngine::Dials {
         auto text = CE::ReadString([&](char* b, std::uint32_t n) { return ce.Explain(h, a, 1, b, n); });
         ce.Release(h);
         return text;
+    }
+
+    nlohmann::json Service::Now(const nlohmann::json& expressions, ActorKey actor) {
+        nlohmann::json out = nlohmann::json::array();
+        if (!ready_ || !expressions.is_array()) return out;
+        const auto& ce = CE::Get();
+        auto* a = ActorOf(actor);
+        std::size_t n = 0;
+        for (const auto& e : expressions) {
+            if (!e.is_string() || ++n > 100) {
+                out.push_back(nullptr);
+                continue;
+            }
+            char error[256] = {};
+            const auto h = ce.Compile(e.get_ref<const std::string&>().c_str(), error, sizeof(error));
+            if (!h) {
+                out.push_back(nullptr);
+                continue;
+            }
+            const auto r = ce.Evaluate(h, a);
+            ce.Release(h);
+            out.push_back(r == 1 ? nlohmann::json(true) : r == 0 ? nlohmann::json(false) : nlohmann::json(nullptr));
+        }
+        return out;
     }
 
     std::uint32_t Service::Subscribe(ChangedFn fn, void* user) {
@@ -830,6 +917,7 @@ namespace ConditionEngine::Dials {
             return;
         }
         def.erase("knowledge");  // ours, for SkyrimNet
+        def.erase("skyrimnet");
         def["owner"] = kUserOwner;
         if (!def.contains("tags")) def["tags"] = {"user"};
         char error[512] = {};
@@ -955,6 +1043,25 @@ namespace ConditionEngine::Dials {
             if (j.is_object() && j.contains("knowledge") && j["knowledge"].is_string() &&
                 !j["knowledge"].get<std::string>().empty()) {
                 out.push_back({name, j["knowledge"].get<std::string>()});
+            }
+        }
+        return out;
+    }
+
+    std::vector<Service::PromptText> Service::PromptTexts() {
+        std::vector<PromptText> out;
+        for (const auto& def : engine_.Definitions()) {
+            for (const auto& [name, hooks] : def.prompts) {
+                for (const auto& [hook, text] : hooks) out.push_back({name, hook, text});
+            }
+        }
+        std::lock_guard lock(mutex_);
+        for (const auto& [name, j] : userConditions_) {
+            if (!j.is_object() || !j.contains("skyrimnet") || !j["skyrimnet"].is_object()) continue;
+            for (const auto& [hook, text] : j["skyrimnet"].items()) {
+                if (IsPromptHook(hook) && text.is_string() && !text.get<std::string>().empty()) {
+                    out.push_back({name, hook, text.get<std::string>()});
+                }
             }
         }
         return out;

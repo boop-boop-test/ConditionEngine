@@ -68,7 +68,14 @@ namespace ConditionEngine {
         bool expectedState;
     };
 
-    // LoveScene condition (OStim/SexLab)
+    // ConditionEngine's own scene check, without a provider: the actor is at rank 0 or more in
+    // SexLabAnimatingFaction (SexLab.esm 0xE50F) or OStimExcitementFaction (OStim.esp 0xD93).
+    // OStim leaves actors at rank -1 after a scene, so membership alone is not enough. A plugin
+    // that is not loaded adds nothing. Main thread.
+    bool IsInBuiltinLoveScene(RE::Actor* actor);
+
+    // LoveScene condition: a host's provider (ConditionEngine_SetLoveSceneProvider) OR the
+    // built-in OStim / SexLab check
     class LoveSceneCondition : public Condition {
     public:
         explicit LoveSceneCondition(bool shouldBeInLoveScene = true);

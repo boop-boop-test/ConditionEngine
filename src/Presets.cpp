@@ -34,18 +34,22 @@ namespace ConditionEngine {
         return LoadPresetJson(root, file.filename().string());
     }
 
-    std::size_t LoadBuiltinPresets() {
-        std::size_t total = 0;
+    std::vector<std::pair<std::string, nlohmann::json>> ParseBuiltinPresets() {
+        std::vector<std::pair<std::string, nlohmann::json>> out;
         for (const auto& preset : kBuiltinPresets) {
-            nlohmann::json root;
             try {
-                root = nlohmann::json::parse(preset.data, preset.data + preset.size, nullptr, true, /*ignore_comments=*/true);
+                out.emplace_back(preset.name, nlohmann::json::parse(preset.data, preset.data + preset.size, nullptr, true,
+                                                                    /*ignore_comments=*/true));
             } catch (const std::exception& e) {
                 SKSE::log::error("ConditionEngine: built-in preset '{}' is not valid JSON: {}", preset.name, e.what());
-                continue;
             }
-            total += LoadPresetJson(root, std::string(preset.name) + " (built in)");
         }
+        return out;
+    }
+
+    std::size_t LoadBuiltinPresets() {
+        std::size_t total = 0;
+        for (const auto& [name, root] : ParseBuiltinPresets()) total += LoadPresetJson(root, name + " (built in)");
         return total;
     }
 

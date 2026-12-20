@@ -242,6 +242,22 @@ void RunValueTests(CheckFn check) {
               "comparisons with an unavailable side are false");
     }
 
+    // orElse: the first when it reads OK, else the fallback (and then the result is OK)
+    {
+        const auto fallback = Read("orElse($nothing_here, 2)");
+        Check(fallback.Ok() && fallback.value == 2, "orElse falls back when the first is unavailable");
+        const auto first = Read("orElse($doubled, 2)");
+        Check(first.Ok() && first.value == 14, "orElse keeps the first when it is OK");
+        const auto inside = Read("orElse($nothing_here, 4) * orElse($nothing_here, 2)");
+        Check(inside.Ok() && inside.value == 8, "orElse keeps a larger value available");
+        Check(EvaluateCondition("orElse($nothing_here, 3) >= 3"), "orElse in a condition");
+        const auto both = Read("orElse($nothing_here, $nothing_either)");
+        Check(!both.Ok(), "orElse is unavailable when the fallback is too");
+        ExpectRead("orElse(5, 2)", 5);
+        ExpectValueRoundTrip("orElse($hunger, 0)", "orElse($hunger, 0)");
+        ExpectError("orElse(1)", "takes 2", true);
+    }
+
     Define("loop_a", "$loop_b + 1");
     Define("loop_b", "$loop_a + 1");
     {

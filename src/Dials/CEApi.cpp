@@ -21,6 +21,7 @@ namespace ConditionEngine::Dials::CE {
         DIALS_CE_BIND(UnregisterOwner);
         DIALS_CE_BIND(LookupNamed);
         DIALS_CE_BIND(GetCatalog);
+        DIALS_CE_BIND(SearchForms);
         DIALS_CE_BIND(RegisterCategory);
         DIALS_CE_BIND(RegisterSource);
         DIALS_CE_BIND(RegisterValueType);

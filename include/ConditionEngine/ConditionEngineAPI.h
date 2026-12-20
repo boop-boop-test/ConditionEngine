@@ -186,6 +186,13 @@ CONDITIONENGINE_API CE_Result ConditionEngine_RegisterType(const char* schemaJso
 /// "conditions", "categories"], "offered": true}. "for" adds that owner's owner-only items;
 /// offered:false returns everything ("show all"). Null = everything.
 CONDITIONENGINE_API uint32_t ConditionEngine_GetCatalog(const char* filterJson, char* buf, uint32_t bufSize);
+/// Main thread. Finds loaded forms for a picker (a field whose catalog entry has "formTypes").
+/// `requestJson`: {"formTypes": ["Keyword", "Faction", ...], "query": "fire", "limit": 60 (max 200),
+/// "nearby": true, "keys": ["0x1A6B|Skyrim.esm", ...]}. A match at the start of the name or editor
+/// ID comes first; with "nearby" (the default) forms that actors near the player carry come first.
+/// "keys" resolves form strings already picked to names. JSON: {"items": [{"key", "name",
+/// "editorId", "plugin", "type", "nearby"}], "total", "labels": {key: {"name", "plugin", "type"}}}.
+CONDITIONENGINE_API uint32_t ConditionEngine_SearchForms(const char* requestJson, char* buf, uint32_t bufSize);
 /// JSON Schema (draft-07) validating condition JSON, generated from the catalog.
 CONDITIONENGINE_API uint32_t ConditionEngine_GetJsonSchema(char* buf, uint32_t bufSize);
 
@@ -269,6 +276,9 @@ CONDITIONENGINE_API uint32_t ConditionEngine_GetPollInterval(void);
 /// notifications before the main thread drains them merge.
 CONDITIONENGINE_API void ConditionEngine_NotifyEvent(uint32_t dependencies, void* actor);
 
+/// LoveScene is true when ConditionEngine's own check sees an OStim or SexLab scene (the actor at rank 0+ in
+/// OStimExcitementFaction or SexLabAnimatingFaction) OR this provider says so. A provider adds scenes other
+/// frameworks run; null removes it. Main thread.
 CONDITIONENGINE_API void ConditionEngine_SetLoveSceneProvider(CE_ActorFlagFn fn, void* userData);
 
 // ── Values ───────────────────────────────────────────────────────────────────

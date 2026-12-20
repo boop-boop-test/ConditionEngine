@@ -1,0 +1,901 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConditionEngine editor mock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* MOCK ONLY. The NTJH look (web/src/styles/tokens.css): smoked glass, light-grey categories, one accent for
+   things that act. In the game the fonts come bundled, never from the network. */
+:root {
+  --glass-rgb: 12 16 22; --glass-a: 0.78;
+  --glass: rgb(var(--glass-rgb) / var(--glass-a));
+  --glass-strong: rgb(var(--glass-rgb) / 0.92);
+  --cat: #d7dee8; --cat-dim: rgb(215 222 232 / 0.55);
+  --acc: #7fd6ff; --acc-ink: #04202b;
+  --acc-soft: color-mix(in srgb, var(--acc) 22%, transparent);
+  --acc-glow: color-mix(in srgb, var(--acc) 45%, transparent);
+  --ink: #eef3f8; --sub: rgb(230 238 246 / 0.72); --mut: rgb(230 238 246 / 0.45);
+  --edge: rgb(255 255 255 / 0.10); --edge-strong: rgb(255 255 255 / 0.20);
+  --edge-acc: color-mix(in srgb, var(--acc) 60%, transparent);
+  --danger: #ff8a8a; --warn: #f6d36b; --ok: #8fe3b0;
+  --r-sm: 8px; --r-md: 14px; --r-lg: 22px; --r-pill: 999px;
+  --font: 'Geist', 'Geist Variable', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Geist Mono', 'Geist Mono Variable', 'Cascadia Mono', Consolas, monospace;
+  --shadow-panel: 0 10px 30px rgb(0 0 0 / 0.45);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font); color: var(--ink); font-size: 13px;
+  background: radial-gradient(1200px 700px at 25% 15%, #2a3a55 0%, #141b26 55%, #0b0f15 100%);
+  overflow: hidden;
+}
+button { font: inherit; color: inherit; }
+.mono { font-family: var(--mono); }
+svg.i { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── Shell ─────────────────────────────────────────────────────────────── */
+#app {
+  position: absolute; inset: 18px; display: grid; grid-template-rows: 52px 1fr; grid-template-columns: 264px 1fr auto;
+  background: var(--glass); border: 1px solid var(--edge); border-radius: var(--r-lg); box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(18px); overflow: hidden;
+}
+#top { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--edge); }
+#top h1 { font-size: 15px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 9px; }
+#top h1 .logo { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; background: var(--acc-soft); color: var(--acc); }
+.spacer { flex: 1; }
+.search {
+  display: flex; align-items: center; gap: 8px; width: 380px; padding: 7px 12px; border-radius: var(--r-pill);
+  border: 1px solid var(--edge-strong); background: rgb(0 0 0 / 0.25); color: var(--mut);
+}
+.search:focus-within { border-color: var(--acc); }
+.search input { all: unset; flex: 1; color: var(--ink); font-size: 13px; }
+.kbd { font-family: var(--mono); font-size: 10.5px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--edge-strong); color: var(--sub); }
+.btn {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: var(--r-pill);
+  border: 1px solid var(--edge-strong); background: rgb(255 255 255 / 0.04); font-size: 12.5px; color: var(--ink); white-space: nowrap;
+}
+.btn:hover { border-color: var(--acc); }
+.btn.primary { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { border-color: transparent; background: none; color: var(--sub); }
+.btn.ghost:hover { color: var(--ink); background: rgb(255 255 255 / 0.06); }
+.btn.danger:hover { border-color: var(--danger); color: var(--danger); }
+.btn.sm { padding: 4px 10px; font-size: 12px; }
+.btn.on { border-color: var(--edge-acc); background: var(--acc-soft); }
+.icon-btn { all: unset; cursor: pointer; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--mut); }
+.icon-btn:hover { color: var(--ink); background: rgb(255 255 255 / 0.07); }
+.icon-btn.del:hover { color: var(--danger); }
+
+/* ── Side nav (NTJH Settings) ──────────────────────────────────────────── */
+#side { border-right: 1px solid var(--edge); display: flex; flex-direction: column; min-height: 0; }
+#side .new { margin: 12px 12px 6px; justify-content: center; }
+#nav { flex: 1; overflow-y: auto; padding: 4px 8px 12px; }
+.nav-h { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--mut); padding: 14px 8px 5px; font-weight: 500; }
+.nav-h button { all: unset; cursor: pointer; color: var(--mut); font-size: 11px; }
+.nav-h button:hover { color: var(--ink); }
+.nav-i {
+  all: unset; cursor: pointer; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 9px;
+  padding: 6px 8px; border-radius: 9px; border: 1px solid transparent; color: var(--sub);
+}
+.nav-i:hover { background: rgb(255 255 255 / 0.05); color: var(--ink); }
+.nav-i.sel { background: rgb(255 255 255 / 0.07); border-color: var(--edge-strong); color: var(--ink); }
+.nav-i .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-i .v { font-family: var(--mono); font-size: 11px; color: var(--mut); }
+.nav-i.sel .v, .nav-i .v.hot { color: var(--acc); }
+.nav-i .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mut); justify-self: center; }
+.nav-i .dot.true { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+#side-foot { border-top: 1px solid var(--edge); padding: 10px 14px; display: flex; flex-direction: column; gap: 7px; font-size: 11.5px; color: var(--sub); }
+#side-foot .row { display: flex; align-items: center; gap: 8px; }
+.led { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 7px var(--ok); flex: none; }
+
+/* ── Main ──────────────────────────────────────────────────────────────── */
+#main { overflow-y: auto; overflow-x: hidden; min-width: 0; }
+.page { max-width: 880px; margin: 0 auto; padding: 22px 30px 60px; }
+.page[hidden] { display: none; }
+.head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+.tile { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--acc-soft); color: var(--acc); flex: none; font-size: 20px; }
+.tile svg.i { width: 22px; height: 22px; }
+.head .t { flex: 1; min-width: 0; }
+.title-in { all: unset; font-size: 21px; font-weight: 600; width: 100%; }
+.title-in:focus { box-shadow: 0 1px 0 var(--acc); }
+.meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--mut); flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid var(--edge-strong); font-size: 11.5px; color: var(--sub); }
+.chip.id { font-family: var(--mono); color: var(--acc); border-color: var(--edge-acc); cursor: pointer; }
+.chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+.head .acts { display: flex; gap: 6px; align-items: center; }
+.unsaved { font-size: 11.5px; color: var(--warn); display: none; align-items: center; gap: 5px; margin-right: 4px; }
+.unsaved.show { display: inline-flex; }
+.unsaved::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+
+.sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 26px 0 4px; }
+.sec-h h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.sec-d { color: var(--sub); margin: 0 0 10px; font-size: 12.5px; }
+.card { border: 1px solid var(--edge); border-radius: var(--r-md); background: rgb(255 255 255 / 0.025); }
+
+/* Setting rows (NTJH SettingRow): words on the left, the control on the right */
+.srow { display: flex; align-items: center; gap: 18px; padding: 13px 16px; border-top: 1px solid var(--edge); }
+.srow:first-child { border-top: 0; }
+.srow .w { flex: 1; min-width: 0; }
+.srow .w b { display: block; font-weight: 600; font-size: 13px; }
+.srow .w span { display: block; color: var(--sub); font-size: 12px; margin-top: 2px; }
+.srow .c { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.seg { display: inline-flex; padding: 2px; border-radius: var(--r-pill); border: 1px solid var(--edge-strong); background: rgb(0 0 0 / 0.2); }
+.seg button { all: unset; cursor: pointer; padding: 4px 12px; border-radius: var(--r-pill); font-size: 12px; color: var(--sub); }
+.seg button.on { background: rgb(255 255 255 / 0.12); color: var(--ink); }
+.num {
+  font: inherit; font-family: var(--mono); font-size: 12.5px; color: var(--ink); width: 74px; padding: 5px 9px; border-radius: 8px;
+  border: 1px solid var(--edge-strong); background: rgb(0 0 0 / 0.2); text-align: right;
+}
+.num:focus, .txt:focus { outline: none; border-color: var(--acc); }
+.txt { font: inherit; font-size: 12.5px; color: var(--ink); padding: 6px 9px; border-radius: 8px; border: 1px solid var(--edge-strong); background: rgb(0 0 0 / 0.2); min-width: 0; }
+.txt.wide { width: 100%; }
+.lbl { font-size: 12px; color: var(--mut); }
+.sw { all: unset; cursor: pointer; width: 34px; height: 20px; border-radius: 99px; background: rgb(255 255 255 / 0.15); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #c9d2dc; transition: left .15s; }
+.sw.on { background: var(--acc); }
+.sw.on::after { left: 17px; background: var(--acc-ink); }
+
+/* The picker button and its search list (NTJH conditions.css) */
+.pick {
+  all: unset; cursor: pointer; box-sizing: border-box; display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%;
+  font-size: 12.5px; padding: 5px 26px 5px 9px; border-radius: 8px; border: 1px solid var(--edge-strong); background: rgb(255 255 255 / 0.04);
+  position: relative; white-space: nowrap;
+}
+.pick::after { content: "▾"; position: absolute; right: 9px; color: var(--mut); }
+.pick:hover, .pick.open { border-color: var(--acc); }
+.pick .v { overflow: hidden; text-overflow: ellipsis; }
+.pick .ic { color: var(--cat); display: inline-flex; }
+.pick .src { font-size: 10.5px; color: var(--mut); }
+.pick.ph .v { color: var(--mut); }
+.pick.acc { border-color: var(--edge-acc); }
+.pick.word { font-weight: 600; }
+.pop {
+  margin: 6px 0 4px; padding: 8px; border: 1px solid var(--edge-strong); border-radius: 12px;
+  background: rgb(10 14 20 / 0.96); box-shadow: 0 12px 28px rgb(0 0 0 / 0.55); width: 100%;
+}
+.pop .ps { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--acc) 50%, transparent); background: rgb(0 0 0 / 0.3); color: var(--mut); }
+.pop .ps input { all: unset; flex: 1; color: var(--ink); font-size: 12.5px; }
+.pop .flt { display: flex; gap: 5px; flex-wrap: wrap; margin: 8px 0 2px; }
+.pop .flt button { all: unset; cursor: pointer; font-size: 11.5px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--edge); color: var(--sub); }
+.pop .flt button.on { border-color: var(--edge-acc); background: var(--acc-soft); color: var(--ink); }
+.pop .opts { max-height: 290px; overflow-y: auto; margin-top: 6px; }
+.pop .g { font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--mut); padding: 8px 8px 3px; }
+.opt {
+  all: unset; cursor: pointer; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 18px 1fr auto; gap: 9px; align-items: center;
+  padding: 6px 8px; border-radius: 7px; color: var(--sub);
+}
+.opt .ol { min-width: 0; }
+.opt .ol b { display: block; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opt .ol small { display: block; font-size: 11px; color: var(--mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opt .r { font-size: 10.5px; color: var(--mut); text-align: right; white-space: nowrap; font-family: var(--mono); }
+.opt .r.now-t { color: var(--ok); }
+.opt .ic { color: var(--cat); display: grid; place-items: center; }
+.opt.hl { background: var(--acc-soft); }
+.opt.off { opacity: .5; cursor: default; }
+.opt.off .r { color: var(--warn); font-family: var(--font); }
+.opt mark { background: none; color: var(--acc); font-weight: 600; }
+.pop .pf { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--edge); margin-top: 6px; padding: 7px 4px 0; font-size: 11px; color: var(--mut); }
+.pop .pf a { color: var(--sub); cursor: pointer; text-decoration: none; }
+.pop .pf a:hover { color: var(--acc); }
+.pop .none { padding: 10px 8px; color: var(--mut); font-size: 12px; }
+
+/* ── Live card ─────────────────────────────────────────────────────────── */
+.live { display: grid; grid-template-columns: 210px 1fr; gap: 0; overflow: hidden; }
+.live .big { padding: 16px 18px; border-right: 1px solid var(--edge); display: flex; flex-direction: column; gap: 8px; }
+.live .lab { font-size: 11px; color: var(--mut); letter-spacing: .04em; font-family: var(--mono); text-transform: uppercase; }
+.live .n { font-size: 36px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+.live .n small { font-size: 16px; color: var(--sub); margin-left: 3px; font-weight: 500; }
+.live .lvl { font-size: 12px; color: var(--sub); }
+.live .lvl b { color: var(--acc); font-weight: 600; }
+.live .graph { padding: 12px 16px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.who { display: flex; gap: 6px; flex-wrap: wrap; }
+.who button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 99px; border: 1px solid var(--edge); font-size: 12px; color: var(--sub); }
+.who button .av { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; background: rgb(255 255 255 / 0.1); color: var(--ink); }
+.who button.on { border-color: var(--edge-acc); color: var(--ink); background: var(--acc-soft); }
+.who button .mv { font-family: var(--mono); font-size: 11px; color: var(--mut); }
+.spark { width: 100%; height: 74px; display: block; }
+.live .ctl { display: flex; align-items: center; gap: 10px; }
+.track { flex: 1; height: 6px; border-radius: 99px; background: rgb(255 255 255 / 0.1); position: relative; cursor: pointer; }
+.track .fill { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--acc); }
+.track .knob { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); transform: translate(-50%, -50%); box-shadow: 0 0 0 3px var(--acc-glow); }
+.track .tick { position: absolute; top: -4px; width: 1px; height: 14px; background: var(--warn); opacity: .7; }
+
+/* ── Rules ─────────────────────────────────────────────────────────────── */
+.rules { display: flex; flex-direction: column; gap: 8px; }
+.rule { border: 1px solid var(--edge); border-radius: var(--r-md); background: rgb(255 255 255 / 0.025); }
+.rule.open { border-color: var(--edge-strong); background: rgb(255 255 255 / 0.04); }
+.rule.disabled { opacity: .55; }
+.rh { display: grid; grid-template-columns: 16px 22px 1fr auto; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; }
+.rh .grip { color: var(--mut); cursor: grab; font-size: 13px; line-height: 1; letter-spacing: -2px; }
+.rh .k { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; background: rgb(255 255 255 / 0.06); color: var(--cat); }
+.rh .k svg.i { width: 13px; height: 13px; }
+.rh .s { min-width: 0; }
+.rh .s b { font-weight: 600; display: block; }
+.rh .s .say { display: block; color: var(--sub); font-size: 12.5px; margin-top: 2px; }
+.say em { font-style: normal; color: var(--ink); background: rgb(255 255 255 / 0.06); padding: 0 5px; border-radius: 5px; }
+.say em.a { color: var(--acc); background: var(--acc-soft); }
+.rh .r { display: flex; align-items: center; gap: 4px; }
+.rh .fired { font-size: 11px; color: var(--mut); font-family: var(--mono); margin-right: 6px; }
+.rh .fired.now { color: var(--acc); }
+.rb { display: none; padding: 2px 16px 14px 50px; flex-direction: column; gap: 10px; }
+.rule.open .rb { display: flex; }
+.line { display: grid; grid-template-columns: 54px 1fr; gap: 10px; align-items: start; }
+.line > .w { font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--mut); padding-top: 7px; font-family: var(--mono); }
+.line > .c { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.flow .u { color: var(--sub); font-size: 12.5px; }
+.help { font-size: 12px; color: var(--mut); display: flex; gap: 6px; align-items: flex-start; }
+.help svg.i { width: 13px; height: 13px; margin-top: 1px; }
+.cblock { border: 1px solid var(--edge); border-radius: 10px; background: rgb(0 0 0 / 0.15); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.cblock .bh { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sub); }
+.crow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.crow .now { font-size: 11px; font-family: var(--mono); color: var(--mut); margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
+.crow .now.t { color: var(--ok); }
+.crow .now.f { color: var(--mut); }
+.join { font-size: 10.5px; font-weight: 600; letter-spacing: .05em; color: var(--mut); padding-left: 4px; }
+.addlink { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--sub); padding: 3px 6px; border-radius: 6px; }
+.addlink:hover { color: var(--acc); background: rgb(255 255 255 / 0.05); }
+.addlink svg.i { width: 13px; height: 13px; }
+.opts-list { display: flex; flex-direction: column; border: 1px solid var(--edge); border-radius: 10px; }
+.orow { display: grid; grid-template-columns: 170px 1fr 26px; gap: 10px; align-items: center; padding: 7px 8px 7px 12px; border-top: 1px solid var(--edge); }
+.orow:first-child { border-top: 0; }
+.orow .on { font-size: 12.5px; color: var(--sub); }
+.orow[hidden] { display: none; }
+.rule-foot { display: flex; align-items: center; gap: 8px; }
+.rule-foot .spacer { flex: 1; }
+.add-rule { all: unset; cursor: pointer; border: 1px dashed var(--edge-strong); border-radius: var(--r-md); padding: 11px; text-align: center; color: var(--sub); display: flex; align-items: center; justify-content: center; gap: 7px; }
+.add-rule:hover { border-color: var(--acc); color: var(--acc); }
+
+/* Levels */
+.levels .srow .lv { display: flex; align-items: center; gap: 10px; flex: 1; }
+.lvbar { width: 160px; height: 6px; border-radius: 99px; background: rgb(255 255 255 / 0.08); position: relative; flex: none; }
+.lvbar i { position: absolute; top: 0; bottom: 0; right: 0; border-radius: 99px; background: var(--acc-soft); border-left: 2px solid var(--acc); }
+.ta { width: 100%; min-height: 54px; resize: vertical; font: inherit; font-size: 12.5px; color: var(--ink); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge-strong); background: rgb(0 0 0 / 0.2); }
+.ta:focus { outline: none; border-color: var(--acc); }
+details.fold { border: 1px solid var(--edge); border-radius: var(--r-md); margin-top: 10px; }
+details.fold summary { cursor: pointer; padding: 12px 16px; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
+details.fold summary::before { content: "▸"; color: var(--mut); transition: transform .15s; }
+details.fold[open] summary::before { transform: rotate(90deg); }
+details.fold summary span { font-weight: 400; color: var(--mut); font-size: 12px; }
+details.fold .srow:first-of-type { border-top: 1px solid var(--edge); }
+.snip { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--edge); }
+.snip code { flex: 1; font-family: var(--mono); font-size: 12px; color: var(--cat); }
+.snip span { font-size: 11.5px; color: var(--mut); width: 140px; }
+
+/* Why box */
+.why { border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: var(--sub); display: flex; flex-direction: column; gap: 5px; background: rgb(0 0 0 / 0.2); }
+.why .wl { display: flex; align-items: center; gap: 8px; }
+.why .wl .b { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px; }
+.why .wl .b.f { background: rgb(255 138 138 / .14); color: var(--danger); }
+.why .wl .b.t { background: rgb(143 227 176 / .14); color: var(--ok); }
+
+/* ── Activity drawer ───────────────────────────────────────────────────── */
+#act { width: 0; overflow: hidden; border-left: 1px solid var(--edge); transition: width .2s; display: flex; flex-direction: column; }
+#app.act-open #act { width: 300px; }
+#act .in { width: 300px; display: flex; flex-direction: column; height: 100%; }
+#act h3 { margin: 0; padding: 14px 16px 6px; font-size: 13px; }
+#act .sub { padding: 0 16px 8px; color: var(--mut); font-size: 11.5px; }
+#log { flex: 1; overflow-y: auto; padding: 0 10px; }
+.le { display: grid; grid-template-columns: 46px 1fr; gap: 8px; padding: 7px 6px; border-bottom: 1px solid var(--edge); font-size: 12px; }
+.le .tm { font-family: var(--mono); font-size: 10.5px; color: var(--mut); padding-top: 1px; }
+.le b { font-weight: 600; }
+.le .ch { font-family: var(--mono); color: var(--acc); }
+.le small { display: block; color: var(--mut); font-size: 11px; margin-top: 1px; }
+#act .send { border-top: 1px solid var(--edge); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+#act .send h4 { margin: 0; font-size: 12px; color: var(--sub); font-weight: 600; }
+
+/* Mock note */
+.mock-note { position: fixed; left: 300px; bottom: 30px; max-width: 300px; font-size: 11.5px; color: var(--sub); background: rgb(0 0 0 / 0.55); border: 1px solid var(--edge); border-radius: 10px; padding: 9px 12px; z-index: 5; }
+.mock-note b { color: var(--warn); }
+.mock-note button { all: unset; cursor: pointer; float: right; color: var(--mut); margin-left: 8px; }
+.empty-hint { color: var(--mut); font-size: 12px; padding: 4px 2px; }
+</style>
+</head>
+<body>
+<div id="app" class="act-open">
+  <header id="top">
+    <h1><span class="logo"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l4-3"/></svg></span>ConditionEngine</h1>
+    <div class="spacer"></div>
+    <label class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg>
+      <input id="gsearch" placeholder="Find a dial, a condition or a value"><span class="kbd">Ctrl F</span></label>
+    <button class="btn on" id="act-btn" title="Show the changes as they occur"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Activity</button>
+    <button class="btn">Close <span class="kbd">Esc</span></button>
+  </header>
+
+  <aside id="side">
+    <button class="btn primary new" data-pick="newdial"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New dial</button>
+    <div id="pop-new"></div>
+    <nav id="nav"></nav>
+    <div id="side-foot">
+      <div class="row"><span class="led"></span>SkyrimNet is connected<span class="spacer"></span><span class="mono" style="color:var(--mut)">API 12</span></div>
+      <div class="row">Key that opens the editor<span class="spacer"></span><button class="btn sm"><span class="mono">Shift F10</span></button></div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <!-- ═══ DIAL ═══════════════════════════════════════════════════════════ -->
+    <section class="page" id="pg-dial">
+      <div class="head">
+        <div class="tile"><svg class="i" viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/></svg></div>
+        <div class="t">
+          <input class="title-in" value="Wetness">
+          <div class="meta">
+            <span class="chip id" title="Click to copy. Expressions, prompts and scripts use this name.">$wetness</span>
+            <span>Each actor has a value</span>·<span>From Examples.json</span>
+          </div>
+        </div>
+        <div class="acts">
+          <span class="unsaved" id="unsaved">Not saved</span>
+          <button class="btn ghost sm" title="Make a new dial from a copy of this dial">Make a copy</button>
+          <button class="btn ghost sm danger">Delete</button>
+          <button class="btn primary" id="save">Save</button>
+        </div>
+      </div>
+
+      <div class="card live">
+        <div class="big">
+          <span class="lab">Now · <span id="who-name">Player</span></span>
+          <span class="n"><span id="live-n">32.0</span><small>%</small></span>
+          <span class="lvl">Level: <b id="live-lvl">Damp</b></span>
+          <span class="lab" style="margin-top:auto">Rule that ran last</span>
+          <span style="font-size:12px;color:var(--sub)">Rain · <span class="mono" style="color:var(--mut)">0.4 s ago</span></span>
+        </div>
+        <div class="graph">
+          <div class="who" id="who">
+            <button class="on" data-a="Player" data-v="32"><span class="av">P</span>Player <span class="mv">32%</span></button>
+            <button data-a="Lydia" data-v="61"><span class="av">L</span>Lydia <span class="mv">61%</span></button>
+            <button data-a="Faralda" data-v="0"><span class="av">F</span>Faralda <span class="mv">0%</span></button>
+            <button title="Show an actor that the dial does not track yet"><span class="av">+</span>Other actor</button>
+          </div>
+          <svg class="spark" id="spark" viewBox="0 0 600 74" preserveAspectRatio="none"></svg>
+          <div class="ctl">
+            <span class="lbl">Set now (test)</span>
+            <div class="track" id="trk"><div class="fill"></div><span class="tick" style="left:20%" title="Damp"></span><span class="tick" style="left:70%" title="Soaked"></span><div class="knob"></div></div>
+            <button class="btn sm">Reset</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RULES -->
+      <div class="sec-h"><h2>Rules</h2><span class="lbl">4 rules · they run from top to bottom</span></div>
+      <p class="sec-d">A rule changes the dial when a thing occurs. Click a rule to change it.</p>
+      <div class="rules" id="rules">
+
+        <div class="rule" data-r="1">
+          <div class="rh">
+            <span class="grip">⋮⋮</span>
+            <span class="k" title="While a condition is true"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg></span>
+            <span class="s"><b>Rain</b><span class="say">While <em>outside in the rain</em>: increase by <em class="a">1.5</em> each second.</span></span>
+            <span class="r"><span class="fired now">running</span><button class="sw on" title="The rule runs. Click to stop it. The editor keeps it."></button><button class="icon-btn" title="More">⋯</button></span>
+          </div>
+          <div class="rb"></div>
+        </div>
+
+        <div class="rule" data-r="2">
+          <div class="rh">
+            <span class="grip">⋮⋮</span>
+            <span class="k"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg></span>
+            <span class="s"><b>In the water</b><span class="say">While <em>in water</em>: keep the value at <em class="a">100</em>.</span></span>
+            <span class="r"><span class="fired">2 min ago</span><button class="sw on"></button><button class="icon-btn">⋯</button></span>
+          </div>
+          <div class="rb"></div>
+        </div>
+
+        <div class="rule open" data-r="3">
+          <div class="rh">
+            <span class="grip">⋮⋮</span>
+            <span class="k"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg></span>
+            <span class="s"><b contenteditable="true" spellcheck="false">Becomes dry</b><span class="say">While <em>not outside in the rain</em> and <em>not in water</em>: move toward <em class="a">0</em>, half the distance in <em class="a">2 minutes</em>.</span></span>
+            <span class="r"><span class="fired">waits</span><button class="sw on"></button><button class="icon-btn">⋯</button></span>
+          </div>
+          <div class="rb">
+            <div class="line"><span class="w">WHEN</span><div class="c">
+              <div class="flow"><button class="pick word" data-pick="trigger"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></svg></span><span class="v">A condition is true</span></button></div>
+              <div class="cblock">
+                <div class="bh"><button class="pick sm word" data-pick="join"><span class="v">All of these</span></button><span>are true</span></div>
+                <div class="crow">
+                  <button class="pick" data-pick="isnot"><span class="v">Not</span></button>
+                  <button class="pick acc" data-pick="conditions"><span class="ic">🌧</span><span class="v">Outside in the rain</span></button>
+                  <span class="now t" title="For the player, now">● true now</span>
+                  <button class="icon-btn del" title="Remove">✕</button>
+                </div>
+                <span class="join">AND</span>
+                <div class="crow">
+                  <button class="pick" data-pick="isnot"><span class="v">Not</span></button>
+                  <button class="pick acc" data-pick="conditions"><span class="ic">🧍</span><span class="v">In water</span></button>
+                  <span class="now f">○ false now</span>
+                  <button class="icon-btn del">✕</button>
+                </div>
+                <div class="flow"><button class="addlink" data-pick="conditions" data-add="1"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add a condition</button><button class="addlink">Add a group</button><span class="spacer"></span><button class="addlink" title="Show why the conditions are true or false now">Why?</button><button class="addlink">Edit as text</button></div>
+              </div>
+              <div class="help"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>The rule runs at each tick while the conditions are true.</div>
+            </div></div>
+
+            <div class="line"><span class="w">DO</span><div class="c">
+              <div class="flow">
+                <button class="pick word" data-pick="action"><span class="v">Move the value toward</span></button>
+                <input class="num" value="0">
+                <button class="addlink" data-pick="values" title="Use a value, such as $cold, in place of a number">$ Use a value</button>
+                <span class="u">· half the distance in</span>
+                <input class="num" value="2" style="width:56px">
+                <button class="pick" data-pick="timeunit"><span class="v">minutes</span></button>
+              </div>
+              <div class="help"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Fast at first, then slower. From 100 % the value is 50 % after 2 minutes and 25 % after 4 minutes.</div>
+            </div></div>
+
+            <div class="line"><span class="w">ALSO</span><div class="c">
+              <div class="opts-list" id="opts3">
+                <div class="orow" data-o="actors"><span class="on">Only for actors that</span><div class="flow"><button class="pick acc" data-pick="conditions"><span class="ic">🧍</span><span class="v">Are not swimming</span></button></div><button class="icon-btn del">✕</button></div>
+                <div class="orow" data-o="stop" hidden><span class="on">Stop after</span><div class="flow"><input class="num" value="30" style="width:60px"><button class="pick" data-pick="timeunit"><span class="v">seconds</span></button><span class="u">then undo the change</span></div><button class="icon-btn del">✕</button></div>
+                <div class="orow" data-o="wait" hidden><span class="on">Do not run again for</span><div class="flow"><input class="num" value="5" style="width:60px"><button class="pick" data-pick="timeunit"><span class="v">seconds</span></button></div><button class="icon-btn del">✕</button></div>
+                <div class="orow" data-o="chance" hidden><span class="on">Chance</span><div class="flow"><input class="num" value="25" style="width:60px"><span class="u">% each time</span></div><button class="icon-btn del">✕</button></div>
+                <div class="orow" data-o="tell" hidden><span class="on">Tell SkyrimNet</span><div class="flow" style="flex:1"><input class="txt" style="flex:1" value="{name} is dry again."><button class="pick" data-pick="tellas"><span class="v">as a memory</span></button></div><button class="icon-btn del">✕</button></div>
+              </div>
+              <div class="flow"><button class="addlink" data-pick="ruleopts"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add an option</button><span class="lbl">Only for some actors, stop after a time, wait, chance, tell SkyrimNet</span></div>
+            </div></div>
+
+            <div class="rule-foot">
+              <button class="btn sm" title="Run the saved rule one time now, on the player"><svg class="i" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Test on the player</button>
+              <span class="spacer"></span>
+              <button class="addlink">Make a copy</button><button class="addlink" style="color:var(--danger)">Remove the rule</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="rule" data-r="4">
+          <div class="rh">
+            <span class="grip">⋮⋮</span>
+            <span class="k" title="When a game event occurs"><svg class="i" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg></span>
+            <span class="s"><b>Fire dries you</b><span class="say">When <em>a magic effect starts</em> with the keyword <em>MagicDamageFire</em>: decrease by <em class="a">30</em>.</span></span>
+            <span class="r"><span class="fired">never</span><button class="sw on"></button><button class="icon-btn">⋯</button></span>
+          </div>
+          <div class="rb">
+            <div class="line"><span class="w">WHEN</span><div class="c">
+              <div class="flow">
+                <button class="pick word" data-pick="trigger"><span class="ic"><svg class="i" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg></span><span class="v">A game event occurs</span></button>
+                <button class="pick acc" data-pick="events"><span class="v">A magic effect starts</span></button>
+              </div>
+              <div class="opts-list">
+                <div class="orow"><span class="on">The effect has the keyword</span><div class="flow"><button class="pick acc" data-pick="keywords"><span class="v">MagicDamageFire</span><span class="src">Skyrim.esm</span></button></div><button class="icon-btn del">✕</button></div>
+                <div class="orow"><span class="on">The caster is</span><div class="flow"><button class="pick" data-pick="other"><span class="v">Any actor</span></button></div><button class="icon-btn del">✕</button></div>
+              </div>
+              <div class="flow"><button class="addlink" data-pick="filters"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add a filter</button><span class="lbl">The form, the keyword, the other actor</span></div>
+              <div class="help"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>A spell, a potion, a poison or an enchantment puts an effect on the actor.</div>
+            </div></div>
+            <div class="line"><span class="w">DO</span><div class="c">
+              <div class="flow"><button class="pick word" data-pick="action2"><span class="v">Decrease by</span></button><input class="num" value="30"><button class="addlink" data-pick="values">$ Use a value</button></div>
+            </div></div>
+            <div class="line"><span class="w">ALSO</span><div class="c">
+              <div class="flow"><button class="addlink" data-pick="ruleopts"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add an option</button></div>
+            </div></div>
+          </div>
+        </div>
+
+        <button class="add-rule" data-pick="newrule"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add a rule</button>
+      </div>
+
+      <!-- LEVELS -->
+      <div class="sec-h"><h2>Levels with names</h2><button class="btn sm"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add a level</button></div>
+      <p class="sec-d">A level is a condition with a name. Rules, other mods and SkyrimNet prompts can use it as <span class="mono" style="color:var(--acc)">@Name</span>.</p>
+      <div class="card levels">
+        <div class="srow">
+          <div class="lv"><span class="chip id">@Damp</span><span class="lbl">when the value is</span><button class="pick" data-pick="cmp"><span class="v">at least</span></button><input class="num" value="20" style="width:56px"><span class="lbl">%</span></div>
+          <div class="lvbar"><i style="left:20%"></i></div>
+          <button class="icon-btn" title="What NPCs know (SkyrimNet)">💬</button><button class="icon-btn del">✕</button>
+        </div>
+        <div class="srow" style="flex-wrap:wrap">
+          <div class="lv"><span class="chip id">@Soaked</span><span class="lbl">when the value is</span><button class="pick" data-pick="cmp"><span class="v">at least</span></button><input class="num" value="70" style="width:56px"><span class="lbl">%</span></div>
+          <div class="lvbar"><i style="left:70%"></i></div>
+          <button class="icon-btn on" title="What NPCs know (SkyrimNet)" style="color:var(--acc)">💬</button><button class="icon-btn del">✕</button>
+          <div style="flex-basis:100%;padding-left:2px">
+            <div class="lbl" style="margin:4px 0 5px">What NPCs know when it is true (SkyrimNet)</div>
+            <textarea class="ta">You are wet through. Your clothes are heavy and cold. You want a fire.</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- THE DIAL -->
+      <div class="sec-h"><h2>The dial</h2></div>
+      <div class="card">
+        <div class="srow"><div class="w"><b>Kind</b><span>A number, on or off, or a list of options with names.</span></div>
+          <div class="c"><div class="seg"><button class="on">Number</button><button>On / off</button><button>Options</button></div></div></div>
+        <div class="srow"><div class="w"><b>Range</b><span>The lowest and the highest value.</span></div>
+          <div class="c"><span class="lbl">From</span><input class="num" value="0"><span class="lbl">to</span><input class="num" value="100"><button class="pick" data-pick="unit"><span class="v">%</span></button></div></div>
+        <div class="srow"><div class="w"><b>Start value</b><span>The value in a new game, and after Reset.</span></div>
+          <div class="c"><input class="num" value="0"></div></div>
+        <div class="srow"><div class="w"><b>Who has a value</b><span>One value for the game, or one value for each actor.</span></div>
+          <div class="c"><div class="seg"><button>The game</button><button>The player</button><button class="on">Each actor</button></div></div></div>
+        <div class="srow"><div class="w"><b>Which actors</b><span>The dial follows these actors. Fewer actors use less time.</span></div>
+          <div class="c"><button class="pick" data-pick="track"><span class="v">The player and followers</span></button></div></div>
+      </div>
+
+      <details class="fold">
+        <summary>More settings <span>description, category, events, save game, animation mods</span></summary>
+        <div class="srow"><div class="w"><b>Description</b><span>Other people see this text in lists.</span></div>
+          <div class="c" style="flex:1.3"><input class="txt wide" value="How wet the actor is. Rain and water increase it."></div></div>
+        <div class="srow"><div class="w"><b>Category</b><span>The group in the lists.</span></div>
+          <div class="c"><button class="pick" data-pick="category"><span class="ic">🌧</span><span class="v">Weather</span></button></div></div>
+        <div class="srow"><div class="w"><b>Send an event at</b><span>When the value goes across one of these numbers, the dial sends Dials_Changed.</span></div>
+          <div class="c"><span class="chip">20 ✕</span><span class="chip">70 ✕</span><button class="addlink">+ Number</button></div></div>
+        <div class="srow"><div class="w"><b>Gives its value to</b><span>Combined values that use this dial when no mod gives a value.</span></div>
+          <div class="c"><button class="pick ph" data-pick="combined"><span class="v">No combined values</span></button></div></div>
+        <div class="srow"><div class="w"><b>Keep the value in the save game</b><span>Off: the value starts again at each load.</span></div><div class="c"><button class="sw on"></button></div></div>
+        <div class="srow"><div class="w"><b>Animation mods (OAR) can read it</b><span>Open Animation Replacer submods can compare the dial with a number.</span></div><div class="c"><button class="sw"></button></div></div>
+        <div class="srow"><div class="w"><b>Whole numbers only</b><span>The dial rounds each value.</span></div><div class="c"><button class="sw"></button></div></div>
+        <div class="srow"><div class="w"><b>Edit as JSON</b><span>All the settings as text. For advanced users.</span></div><div class="c"><button class="btn sm">Open JSON</button></div></div>
+      </details>
+
+      <details class="fold">
+        <summary>Use the dial in prompts and scripts <span>copy a line</span></summary>
+        <div class="snip"><span>SkyrimNet prompt</span><code>{{ get_dials(npc.UUID).wetness }}</code><button class="btn sm">Copy</button></div>
+        <div class="snip"><span>Expression</span><code>$wetness >= 50</code><button class="btn sm">Copy</button></div>
+        <div class="snip"><span>Papyrus</span><code>Dials.GetValue("wetness", akActor)</code><button class="btn sm">Copy</button></div>
+      </details>
+    </section>
+
+    <!-- ═══ CONDITION ═════════════════════════════════════════════════════ -->
+    <section class="page" id="pg-cond" hidden>
+      <div class="head">
+        <div class="tile">🌧</div>
+        <div class="t">
+          <input class="title-in" value="Outside in the rain">
+          <div class="meta"><span class="chip id">@OutsideInRain</span><span>Condition</span>·<span>From ConditionEngine</span><span class="chip">Read only · make a copy to change it</span></div>
+        </div>
+        <div class="acts"><button class="btn ghost sm">Make a copy</button></div>
+      </div>
+      <div class="sec-h"><h2>True when</h2><span class="lbl">For the player, now: <b style="color:var(--danger)">false</b></span></div>
+      <div class="cblock" style="padding:12px">
+        <div class="bh"><button class="pick sm word" data-pick="join"><span class="v">All of these</span></button><span>are true</span></div>
+        <div class="crow"><button class="pick acc" data-pick="conditions"><span class="ic">🌧</span><span class="v">Weather strength</span></button><button class="pick" data-pick="weather"><span class="v">Rain</span></button><button class="pick" data-pick="cmp"><span class="v">at least</span></button><input class="num" value="25" style="width:56px"><span class="lbl">%</span><span class="now f">○ 0 % now</span></div>
+        <span class="join">AND</span>
+        <div class="crow"><button class="pick" data-pick="isnot"><span class="v">Not</span></button><button class="pick acc" data-pick="conditions"><span class="ic">🌍</span><span class="v">Inside</span></button><span class="now t">● true now</span></div>
+      </div>
+      <div class="sec-h"><h2>Why is it false now?</h2></div>
+      <div class="why">
+        <div class="wl"><span class="b f">false</span>Weather strength (Rain) is 0 %. It must be 25 % or more. The weather is <b>SkyrimClear</b>.</div>
+        <div class="wl"><span class="b t">true</span>Not inside: the player is outside, in <b>Whiterun Tundra</b>.</div>
+      </div>
+      <div class="sec-h"><h2>Used by</h2></div>
+      <div class="card">
+        <div class="srow"><div class="w"><b>Wetness</b><span>Rules “Rain” and “Becomes dry”</span></div><div class="c"><button class="btn sm" data-goto="dial">Open</button></div></div>
+        <div class="srow"><div class="w"><b>Felt cold</b><span>Rule 1</span></div><div class="c"><button class="btn sm">Open</button></div></div>
+      </div>
+    </section>
+
+    <!-- ═══ VALUE ═════════════════════════════════════════════════════════ -->
+    <section class="page" id="pg-val" hidden>
+      <div class="head">
+        <div class="tile">🍖</div>
+        <div class="t"><input class="title-in" value="Hunger">
+          <div class="meta"><span class="chip id">$hunger</span><span>Combined value</span>·<span>0 to 100 %</span></div></div>
+        <div class="acts"><button class="btn ghost sm">Make a copy</button></div>
+      </div>
+      <div class="card live" style="grid-template-columns:210px 1fr">
+        <div class="big"><span class="lab">Now · Player</span><span class="n">42<small>%</small></span><span class="lvl">From <b>SunHelm</b></span></div>
+        <div class="graph"><span class="lbl">The value comes from the first source that has a value. Drag a source to change the order.</span>
+          <div class="opts-list">
+            <div class="orow"><span class="on"><b style="color:var(--ink)">SunHelm</b></span><span class="lbl">Priority 80 · <span style="color:var(--ok)">has a value: 42 %</span></span><span class="icon-btn">⋮⋮</span></div>
+            <div class="orow"><span class="on">Last Seed</span><span class="lbl">Priority 70 · <span style="color:var(--warn)">Last Seed is not installed</span></span><span class="icon-btn">⋮⋮</span></div>
+            <div class="orow"><span class="on">SeverActions</span><span class="lbl">Priority 40 · has a value: 37 %</span><span class="icon-btn">⋮⋮</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <aside id="act"><div class="in">
+    <h3>Activity</h3>
+    <div class="sub">The changes, as they occur. Click a line to open the rule.</div>
+    <div id="log"></div>
+    <div class="send">
+      <h4>Send an event (test)</h4>
+      <div class="flow"><button class="pick" data-pick="modevents" style="flex:1"><span class="v">Bard_Start</span></button></div>
+      <div class="flow"><input class="num" placeholder="Number" style="width:100px;text-align:left"><input class="txt" placeholder="Text" style="flex:1"><button class="btn sm primary">Send</button></div>
+    </div>
+  </div></aside>
+</div>
+
+<div class="mock-note" id="note"><button onclick="this.parentNode.remove()">✕</button><b>Mock.</b> The lists are sample data. In the game, they come from the load order (keywords, forms, factions, locations), from the events that the game sent, and from SkyrimNet. Click a ▾ button to see a list.</div>
+
+<script>
+'use strict';
+// ── Sample data. In the game: the editor asks ConditionEngine for each list one time, then searches it in the page. ──
+const IC = { actor: '🧍', world: '🌍', weather: '🌧', people: '👑', survival: '🍖', dials: '◉', mine: '★', magic: '✦', combat: '⚔', items: '🎒', menus: '▤', other: '•', skynet: '💬' };
+const DATA = {
+  conditions: {
+    title: 'Find a condition', foot: '64 conditions · 12 from mods that are installed', filters: ['All', 'Actor', 'World', 'Weather', 'Survival', 'Dials', 'Yours'],
+    items: [
+      ['Actor', '🧍', 'In combat', 'The actor fights.', 'false'], ['Actor', '🧍', 'Sneaking', 'The actor is in sneak mode.', 'false'],
+      ['Actor', '🧍', 'In water', 'The actor is in water. Wading counts.', 'false'], ['Actor', '🧍', 'Swimming', 'The actor swims.', 'false'],
+      ['Actor', '🧍', 'Weapon drawn', 'The actor holds a weapon or a spell.', 'true'], ['Actor', '🧍', 'Is the player', '', 'true'],
+      ['Actor', '🧍', 'Is a follower', 'The actor follows the player now.', 'false'], ['Actor', '🧍', 'Is a vampire', '', 'false'],
+      ['Actor', '🧍', 'Health', 'Compare the health with a number.', '86 %', 'value'], ['Actor', '🧍', 'In a faction', 'Select factions from your game.', '', 'form'],
+      ['Actor', '🧍', 'Wears an item with a keyword', 'Select a keyword from your game.', '', 'form'],
+      ['World', '🌍', 'Inside', 'The actor is in an interior cell.', 'false'], ['World', '🌍', 'Time of day', 'The game hour is between two hours.', '14:20', 'value'],
+      ['World', '🌍', 'In a location', 'Select a location from your game.', '', 'form'], ['World', '🌍', 'In a location of a type', 'City, inn, dungeon…', '', 'form'],
+      ['Weather', '🌧', 'Outside in the rain', '@OutsideInRain · rain of 25 % or more, and not inside', 'false'],
+      ['Weather', '🌧', 'Weather strength', 'Rain, snow, storm, fog or wind, from 0 to 100 %.', '0 %', 'value'],
+      ['Weather', '❄', 'Is cold (Frostfall)', '', '', 'missing:Frostfall is not installed'],
+      ['Survival', '🍖', 'Hunger: moderate or worse', '@HungerModerate · $hunger is 50 % or more', 'false'],
+      ['Survival', '🍖', 'Poorly dressed for the cold', '@WarmthPoor · $warmth is less than 25', 'true'],
+      ['Dials', '◉', 'Damp', '@Damp · Wetness is 20 % or more', 'true'], ['Dials', '◉', 'Soaked', '@Soaked · Wetness is 70 % or more', 'false'],
+      ['Dials', '◉', 'Alarmed', '@Alarmed · Alarm is 5 or more', 'false'], ['Yours', '★', 'Are not swimming', '@NotSwimming · made by you', 'true']
+    ].map(([g, ic, l, s, now, kind]) => ({ g, ic, l, s, r: kind && kind.startsWith('missing') ? kind.slice(8) : now ? 'now ' + now : '', off: !!(kind && kind.startsWith('missing')), now }))
+  },
+  keywords: {
+    title: 'Find a keyword', foot: 'Read from your game: 2,431 keywords in 214 plugins', filters: ['All', 'Magic', 'Weapons', 'Armor', 'Actors', 'Places', 'Items'], showId: true,
+    items: [
+      ['Magic', 'MagicDamageFire', 'Skyrim.esm', '0x0001CEAD'], ['Magic', 'MagicDamageFrost', 'Skyrim.esm', '0x0001CEAE'], ['Magic', 'MagicDamageShock', 'Skyrim.esm', '0x0001CEAF'],
+      ['Magic', 'MagicRestoreHealth', 'Skyrim.esm', '0x0001CEB0'], ['Magic', 'MagicInfluenceFear', 'Skyrim.esm', '0x000424E0'], ['Magic', 'MagicInvisibility', 'Skyrim.esm', '0x0001EA6F'],
+      ['Magic', 'MagicParalysis', 'Skyrim.esm', '0x000B729E'], ['Magic', 'MagicWard', 'Skyrim.esm', '0x0001EA69'],
+      ['Weapons', 'WeapTypeSword', 'Skyrim.esm', '0x0001E711'], ['Weapons', 'WeapTypeDagger', 'Skyrim.esm', '0x0001E713'], ['Weapons', 'WeapTypeBow', 'Skyrim.esm', '0x0001E715'],
+      ['Weapons', 'WeapTypeGreatsword', 'Skyrim.esm', '0x0006D931'], ['Weapons', 'WeapMaterialSilver', 'Skyrim.esm', '0x0010AA1A'], ['Weapons', 'WeapMaterialDaedric', 'Skyrim.esm', '0x0001E71F'],
+      ['Armor', 'ArmorHeavy', 'Skyrim.esm', '0x0006BBD2'], ['Armor', 'ArmorLight', 'Skyrim.esm', '0x0006BBD3'], ['Armor', 'ArmorCuirass', 'Skyrim.esm', '0x0006C0EC'],
+      ['Armor', 'ArmorHelmet', 'Skyrim.esm', '0x0006C0EE'], ['Armor', 'ClothingBody', 'Skyrim.esm', '0x000A8657'], ['Armor', 'Survival_ArmorWarm', 'ccQDRSSE001-SurvivalMode.esl', '0xFE000801'],
+      ['Actors', 'ActorTypeNPC', 'Skyrim.esm', '0x00013794'], ['Actors', 'ActorTypeUndead', 'Skyrim.esm', '0x00013796'], ['Actors', 'ActorTypeDragon', 'Skyrim.esm', '0x00035D59'],
+      ['Actors', 'ActorTypeAnimal', 'Skyrim.esm', '0x00013798'], ['Actors', 'ActorTypeDaedra', 'Skyrim.esm', '0x00013797'], ['Actors', 'Vampire', 'Skyrim.esm', '0x000A82BB'],
+      ['Places', 'LocTypeInn', 'Skyrim.esm', '0x0001CB87'], ['Places', 'LocTypeCity', 'Skyrim.esm', '0x00013168'], ['Places', 'LocTypeDungeon', 'Skyrim.esm', '0x000130DB'],
+      ['Places', 'LocTypePlayerHouse', 'Skyrim.esm', '0x000FC1A3'],
+      ['Items', 'VendorItemFood', 'Skyrim.esm', '0x0008CDEA'], ['Items', 'VendorItemPotion', 'Skyrim.esm', '0x0008CDEC'], ['Items', 'VendorItemPoison', 'Skyrim.esm', '0x0008CDED'],
+      ['Items', 'VendorItemIngredient', 'Skyrim.esm', '0x0008CDEB']
+    ].map(([g, l, p, id]) => ({ g, l, s: p, r: id }))
+  },
+  events: {
+    title: 'Find a game event', foot: '21 game events', filters: ['All', 'Combat', 'Magic', 'Items', 'World', 'Menus'],
+    items: [
+      ['Combat', 'The actor gets a hit', 'A weapon, a spell or a fist hits the actor.'], ['Combat', 'A fight starts', ''], ['Combat', 'A fight ends', ''],
+      ['Combat', 'The actor dies', ''], ['Combat', 'The actor kills', 'The actor kills a different actor.'],
+      ['Magic', 'A spell is cast', 'The actor casts a spell. Filters: the spell, its keyword.'], ['Magic', 'A magic effect starts', 'A spell, a potion, a poison or an enchantment puts an effect on the actor.'],
+      ['Magic', 'A vampire feeds', ''],
+      ['Items', 'An item is equipped', ''], ['Items', 'An item is unequipped', ''], ['Items', 'An item is added', 'The actor gets an item. DialsEvent gives the count.'],
+      ['Items', 'An item is removed', ''], ['Items', 'The actor activates a thing', 'A door, a chest, a lever…'],
+      ['World', 'The location changes', ''], ['World', 'A save game loads', ''], ['World', 'Sleep starts', ''], ['World', 'Sleep ends', ''], ['World', 'A skill increases', ''],
+      ['World', 'An animation event', 'An event from the behavior graph, such as weaponSwing.'],
+      ['Menus', 'A menu opens', ''], ['Menus', 'A menu closes', '']
+    ].map(([g, l, s]) => ({ g, l, s }))
+  },
+  modevents: {
+    title: 'Find a mod event', foot: 'Events that this game sent since it started, and events from your dials', filters: ['All', 'Seen in this game', 'Your dials', 'Mods'],
+    items: [
+      ['Seen in this game', 'Bard_Start', '3 times · last 2 min ago'], ['Seen in this game', 'Bard_Stop', '2 times · last 1 min ago'],
+      ['Seen in this game', 'SilentGesture', 'No Talk Just Hands · 14 times'], ['Seen in this game', 'ostim_thread_start', 'OStim · 1 time'],
+      ['Your dials', 'Dials_Changed', 'Each dial sends it at its levels'], ['Your dials', 'MyMod_Event', 'Sent by the rule “Tell the mod”'],
+      ['Mods', 'AnimationStart', 'SexLab · from the preset list'], ['Mods', 'AnimationEnd', 'SexLab · from the preset list']
+    ].map(([g, l, s]) => ({ g, l, s }))
+  },
+  values: {
+    title: 'Use a value', foot: 'The value now is for the player', filters: ['All', 'Survival', 'Dials', 'Actor'],
+    items: [
+      ['Survival', '🍖', '$hunger', 'Hunger · from SunHelm', '42 %'], ['Survival', '❄', '$cold', 'Cold · from Frostfall', '18'], ['Survival', '🍖', '$fatigue', 'Fatigue', '61 %'],
+      ['Survival', '🍖', '$warmth', 'Warmth of the clothes', '30'], ['Dials', '◉', '$alarm', 'Alarm', '0'], ['Dials', '◉', '$wetness', 'Wetness (this dial)', '32 %'],
+      ['Actor', '🧍', 'ActorValue(Health)', 'Health', '210'], ['Actor', '🧍', 'DialsEvent', 'The number of the event (only in event rules)', '']
+    ].map(([g, ic, l, s, now]) => ({ g, ic, l, s, r: now ? 'now ' + now : '' }))
+  },
+  trigger: { title: 'When', items: [
+    ['Conditions', '→', 'A condition is true', 'The rule runs at each tick while the conditions are true.'],
+    ['Conditions', '↗', 'A condition becomes true', 'The rule runs one time when the result changes.'],
+    ['Events', '⚡', 'A game event occurs', 'A hit, a kill, a spell, an item, a menu…'],
+    ['Events', '✉', 'A mod event occurs', 'An SKSE mod event from a script or a different mod.'],
+    ['Events', '⌨', 'The player pushes a key', 'Not in menus.'],
+    ['Events', '⏱', 'A time interval ends', 'Each 5 seconds, each game hour…'],
+    ['SkyrimNet', '💬', 'A SkyrimNet event occurs', 'A person speaks, a fight, a spell…'],
+    ['SkyrimNet', '🤖', 'The AI selects an action', 'An NPC does an action that you describe.']
+  ].map(([g, ic, l, s]) => ({ g, ic, l, s })) },
+  action: { title: 'Do', items: [
+    ['', 'Increase by', 'Each second, or each game hour.'], ['', 'Decrease by', 'Each second, or each game hour.'],
+    ['', 'Keep the value at', 'While the conditions are true.'], ['', 'Move the value toward', 'Fast at first, then slower.']
+  ].map(([g, l, s]) => ({ g, l, s })) },
+  action2: { title: 'Do', items: [
+    ['', 'Set the value to', ''], ['', 'Increase by', ''], ['', 'Decrease by', ''], ['', 'Multiply by', ''], ['', 'Switch on or off', ''],
+    ['', 'Go to the next option', ''], ['', 'Reset', 'Go back to the start value.'], ['', 'Send a mod event', 'Scripts get it with RegisterForModEvent.']
+  ].map(([g, l, s]) => ({ g, l, s })) },
+  ruleopts: { title: 'Add an option', items: [
+    ['', 'Only for some actors', 'The rule runs only for actors that agree with conditions.', 'actors'],
+    ['', 'Stop after a time', 'Undo the change after some seconds or game hours.', 'stop'],
+    ['', 'Do not run again for a time', 'A wait after the rule runs.', 'wait'],
+    ['', 'Chance', 'The rule runs only some of the time.', 'chance'],
+    ['', 'Tell SkyrimNet', 'NPCs get a memory, or an event that they react to.', 'tell']
+  ].map(([g, l, s, o]) => ({ g, l, s, o })) },
+  filters: { title: 'Add a filter', items: [
+    ['', 'The form is', 'Select an item, a spell or an NPC from your game.'], ['', 'The form has the keyword', 'Select a keyword from your game.'],
+    ['', 'The other actor is', 'The player, not the player, or any actor.'], ['', 'The other actor agrees with', 'Conditions on the other actor.']
+  ].map(([g, l, s]) => ({ g, l, s })) },
+  newrule: { title: 'Start a rule from', items: [
+    ['Usual rules', '↗', 'Increase while a condition is true', 'Example: rain makes you wet.'],
+    ['Usual rules', '↘', 'Go back to a value slowly', 'Example: you become dry indoors.'],
+    ['Usual rules', '⚡', 'Change it when a thing occurs', 'Example: a hit adds 10.'],
+    ['Usual rules', '⌨', 'Go to the next option with a key', ''],
+    ['Usual rules', '⏱', 'Change it each hour', 'Example: hours awake.'],
+    ['Empty', '+', 'An empty rule', 'You select each part.']
+  ].map(([g, ic, l, s]) => ({ g, ic, l, s })) },
+  newdial: { title: 'Start a dial from', items: [
+    ['Examples', '🌧', 'Wetness', 'Rain makes you wet. Water makes you fully wet.'], ['Examples', '⚔', 'Combat alarm', 'Goes to 10 when a fight starts.'],
+    ['Examples', '⏱', 'Hours awake', 'Increases each game hour. Sleep sets it to 0.'], ['Examples', '☰', 'Mode switch', 'Modes with names. A key goes to the next mode.'],
+    ['Examples', '💬', 'Annoyed by talk (SkyrimNet)', 'Each line said to an NPC annoys the NPC.'], ['Empty', '+', 'An empty dial', 'A number from 0 to 100, with no rules.']
+  ].map(([g, ic, l, s]) => ({ g, ic, l, s })) },
+  isnot: { title: '', items: [{ g: '', l: 'Is', s: 'The condition is true.' }, { g: '', l: 'Not', s: 'The condition is false.' }] },
+  join: { title: '', items: [{ g: '', l: 'All of these', s: 'AND' }, { g: '', l: 'One or more of these', s: 'OR' }] },
+  cmp: { title: '', items: ['at least', 'more than', 'at most', 'less than', 'equal to', 'not equal to'].map((l) => ({ g: '', l })) },
+  timeunit: { title: '', items: ['seconds', 'minutes', 'game hours', 'game days'].map((l) => ({ g: '', l })) },
+  tellas: { title: '', items: [{ g: '', l: 'as a memory', s: 'The NPC remembers it.' }, { g: '', l: 'as an event', s: 'NPCs that are near react to it.' }] },
+  other: { title: '', items: ['Any actor', 'The player', 'Not the player'].map((l) => ({ g: '', l })) },
+  unit: { title: '', items: ['%', 'h', 'none', 'Other…'].map((l) => ({ g: '', l })) },
+  weather: { title: '', items: ['Rain', 'Snow', 'Storm', 'Fog', 'Wind'].map((l) => ({ g: '', l })) },
+  track: { title: 'Which actors', items: [
+    ['', 'The player and followers', 'Approximately 1 to 6 actors.'], ['', 'Followers only', ''], ['', 'All NPCs near the player', 'Can be many actors.'],
+    ['', 'Important people', 'Jarls, followers, your spouse… From the list of important people.'], ['', 'Actors that agree with conditions…', 'You select the conditions.']
+  ].map(([g, l, s]) => ({ g, l, s })) },
+  category: { title: 'Find a category', items: Object.entries({ Actor: '🧍', World: '🌍', Weather: '🌧', Survival: '🍖', Dials: '◉' }).map(([l, ic]) => ({ g: '', l, ic })).concat([{ g: '', l: 'New category…', ic: '+' }]) },
+  combined: { title: 'Find a combined value', items: [['', '$hunger', 'Hunger'], ['', '$cold', 'Cold'], ['', '$fatigue', 'Fatigue'], ['', '$wet', 'Wet (used by survival mods)']].map(([g, l, s]) => ({ g, l, s })) }
+};
+
+// ── Nav ──
+const NAV = [
+  ['Dials', [['dial', '🌧', 'Wetness', '32%', true, 'sel'], ['dial', '⚔', 'Alarm', '0'], ['dial', '⏱', 'Kills today', '0'], ['dial', '☰', 'Outfit mode', 'Casual']]],
+  ['Conditions', [['cond', 'dot-f', 'Outside in the rain'], ['cond', 'dot-t', 'Poorly dressed for the cold'], ['cond', 'dot-f', 'Hunger: moderate or worse'], ['cond', 'dot-t', 'Are not swimming']]],
+  ['Values', [['val', '🍖', 'Hunger', '42%'], ['val', '❄', 'Cold', '18'], ['val', '🍖', 'Fatigue', '61%']]]
+];
+const nav = document.getElementById('nav');
+for (const [h, items] of NAV) {
+  const hd = document.createElement('div'); hd.className = 'nav-h';
+  hd.innerHTML = `<span>${h}</span><span>${items.length}${h === 'Conditions' ? ' · 60 more' : ''}</span>`;
+  nav.appendChild(hd);
+  for (const [pg, ic, nm, v, live, sel] of items) {
+    const b = document.createElement('button'); b.className = 'nav-i' + (sel ? ' sel' : ''); b.dataset.pg = pg;
+    const icon = ic.startsWith('dot') ? `<span class="dot ${ic === 'dot-t' ? 'true' : ''}"></span>` : `<span>${ic}</span>`;
+    b.innerHTML = `${icon}<span class="nm">${nm}</span><span class="v ${live ? 'hot' : ''}">${v || ''}</span>`;
+    b.onclick = () => { nav.querySelectorAll('.nav-i').forEach((x) => x.classList.remove('sel')); b.classList.add('sel'); show(pg); };
+    nav.appendChild(b);
+  }
+}
+function show(pg) {
+  for (const [k, id] of [['dial', 'pg-dial'], ['cond', 'pg-cond'], ['val', 'pg-val']]) document.getElementById(id).hidden = k !== pg;
+  document.getElementById('main').scrollTop = 0;
+}
+document.querySelectorAll('[data-goto]').forEach((b) => b.onclick = () => show(b.dataset.goto));
+
+// ── Rules: click the header to open ──
+document.querySelectorAll('.rule .rh').forEach((h) => h.addEventListener('click', (e) => {
+  if (e.target.closest('button, [contenteditable]')) return;
+  h.parentNode.classList.toggle('open');
+}));
+document.querySelectorAll('.sw').forEach((s) => s.addEventListener('click', (e) => {
+  e.stopPropagation(); s.classList.toggle('on');
+  const r = s.closest('.rule'); if (r) r.classList.toggle('disabled', !s.classList.contains('on'));
+  dirty();
+}));
+document.querySelectorAll('.seg').forEach((g) => g.querySelectorAll('button').forEach((b) => b.onclick = () => { g.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); dirty(); }));
+document.querySelectorAll('input, textarea').forEach((i) => i.addEventListener('input', dirty));
+document.querySelectorAll('.orow .del').forEach((d) => d.onclick = () => { d.closest('.orow').hidden = true; dirty(); });
+function dirty() { document.getElementById('unsaved').classList.add('show'); }
+document.getElementById('save').onclick = () => document.getElementById('unsaved').classList.remove('show');
+document.getElementById('act-btn').onclick = (e) => { document.getElementById('app').classList.toggle('act-open'); e.currentTarget.classList.toggle('on'); };
+
+// ── The picker: a search list under the row, the same as NTJH's ConditionPicker ──
+let openPop = null;
+function closePop() { if (!openPop) return; openPop.pop.remove(); openPop.btn.classList.remove('open'); openPop = null; }
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function hi(text, q) {
+  if (!q) return esc(text);
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  return i < 0 ? esc(text) : esc(text.slice(0, i)) + '<mark>' + esc(text.slice(i, i + q.length)) + '</mark>' + esc(text.slice(i + q.length));
+}
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-pick]');
+  if (btn) { e.stopPropagation(); if (openPop && openPop.btn === btn) closePop(); else openPicker(btn); return; }
+  if (openPop && !e.target.closest('.pop')) closePop();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closePop();
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); document.getElementById('gsearch').focus(); }
+});
+function openPicker(btn) {
+  closePop();
+  const d = DATA[btn.dataset.pick]; if (!d) return;
+  const pop = document.createElement('div'); pop.className = 'pop';
+  const big = d.items.length > 8;
+  pop.innerHTML = (big ? `<label class="ps"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></svg><input placeholder="${esc(d.title || 'Find')}"><span class="kbd">↑↓ Enter</span></label>` : '') +
+    (d.filters ? `<div class="flt">${d.filters.map((f, i) => `<button class="${i ? '' : 'on'}">${f}</button>`).join('')}</div>` : '') +
+    `<div class="opts"></div>` + (d.foot ? `<div class="pf"><span>${esc(d.foot)}</span>${d.showId ? '<a>Type a form ID</a>' : ''}</div>` : '');
+  // Under its row (in the page flow, no floating popover: Ultralight)
+  const host = btn.closest('.crow') || btn.closest('.orow') || btn.closest('.srow') || btn.closest('.bh') || btn.closest('.flow') || btn;
+  if (btn.classList.contains('new')) document.getElementById('pop-new').appendChild(pop);
+  else host.after(pop);
+  if (host.classList.contains('srow') || host.classList.contains('orow')) pop.style.margin = '0 0 8px', pop.style.width = 'auto', pop.style.marginLeft = pop.style.marginRight = '10px';
+  if (btn.classList.contains('new')) pop.style.margin = '0 12px 6px', pop.style.width = 'auto';
+  btn.classList.add('open');
+  const input = pop.querySelector('input'); const list = pop.querySelector('.opts');
+  let filter = 'All', hl = 0, shown = [];
+  const cur = (btn.querySelector('.v') || btn).textContent.trim();
+  function render() {
+    const q = input ? input.value.trim().toLowerCase() : '';
+    shown = d.items.filter((it) => (filter === 'All' || it.g === filter) && (!q || (it.l + ' ' + (it.s || '') + ' ' + (it.r || '')).toLowerCase().includes(q)));
+    list.innerHTML = '';
+    if (!shown.length) { list.innerHTML = `<div class="none">Nothing has the text “${esc(q)}”. ${d.showId ? 'Type a form ID such as 0x12EB7|Skyrim.esm.' : ''}</div>`; return; }
+    let g = null;
+    shown.forEach((it, i) => {
+      if (it.g && it.g !== g && filter === 'All') { g = it.g; const gh = document.createElement('div'); gh.className = 'g'; gh.textContent = it.g.toUpperCase(); list.appendChild(gh); }
+      const o = document.createElement('button'); o.className = 'opt' + (i === hl ? ' hl' : '') + (it.off ? ' off' : '');
+      const r = it.r || (it.l === cur ? '✓' : '');
+      o.innerHTML = `<span class="ic">${it.ic ? esc(it.ic) : (it.l === cur ? '<span style="color:var(--acc)">✓</span>' : '')}</span><span class="ol"><b>${hi(it.l, q)}</b>${it.s ? `<small>${hi(it.s, q)}</small>` : ''}</span><span class="r ${it.now === 'true' ? 'now-t' : ''}">${esc(it.r || '')}</span>`;
+      o.onmouseenter = () => { hl = i; list.querySelectorAll('.opt').forEach((x, j) => x.classList.toggle('hl', j === i)); };
+      o.onclick = (e) => { e.stopPropagation(); if (!it.off) choose(it); };
+      list.appendChild(o);
+    });
+  }
+  function choose(it) {
+    if (btn.dataset.pick === 'ruleopts' && it.o) { const row = btn.closest('.c').querySelector(`.orow[data-o="${it.o}"]`); if (row) row.hidden = false; }
+    else if (btn.dataset.pick === 'newdial' || btn.dataset.pick === 'newrule' || btn.dataset.add || btn.dataset.pick === 'filters' || btn.dataset.pick === 'values') { /* mock: no new rows */ }
+    else {
+      const v = btn.querySelector('.v'); if (v) v.textContent = it.l;
+      const ic = btn.querySelector('.ic'); if (ic && it.ic) ic.textContent = it.ic;
+      const src = btn.querySelector('.src'); if (src) src.textContent = it.s || '';
+      btn.classList.remove('ph');
+    }
+    dirty(); closePop();
+  }
+  if (input) {
+    input.addEventListener('input', () => { hl = 0; render(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { hl = Math.min(shown.length - 1, hl + 1); render(); e.preventDefault(); }
+      if (e.key === 'ArrowUp') { hl = Math.max(0, hl - 1); render(); e.preventDefault(); }
+      if (e.key === 'Enter' && shown[hl]) choose(shown[hl]);
+    });
+    setTimeout(() => input.focus(), 0);
+  }
+  pop.querySelectorAll('.flt button').forEach((f) => f.onclick = (e) => {
+    e.stopPropagation(); pop.querySelectorAll('.flt button').forEach((x) => x.classList.remove('on')); f.classList.add('on'); filter = f.textContent; hl = 0; render();
+  });
+  render();
+  openPop = { btn, pop };
+}
+
+// ── Live: the graph, the value, the activity ──
+const hist = { Player: [], Lydia: [], Faralda: [] };
+let actor = 'Player', vals = { Player: 32, Lydia: 61, Faralda: 0 };
+for (let i = 0; i < 120; ++i) { hist.Player.push(Math.max(0, 32 - (120 - i) * 0.25 + Math.sin(i / 9) * 2)); hist.Lydia.push(61 - Math.sin(i / 14) * 6); hist.Faralda.push(0); }
+document.querySelectorAll('#who button[data-a]').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('#who button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); actor = b.dataset.a;
+  document.getElementById('who-name').textContent = actor; draw();
+});
+function draw() {
+  const h = hist[actor], W = 600, H = 74, n = h.length;
+  const pts = h.map((v, i) => [i / (n - 1) * W, H - 4 - v / 100 * (H - 8)]);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+  const y = (v) => (H - 4 - v / 100 * (H - 8)).toFixed(1);
+  document.getElementById('spark').innerHTML =
+    `<defs><linearGradient id="gf" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#7fd6ff" stop-opacity=".28"/><stop offset="1" stop-color="#7fd6ff" stop-opacity="0"/></linearGradient></defs>` +
+    `<line x1="0" x2="${W}" y1="${y(20)}" y2="${y(20)}" stroke="#f6d36b" stroke-opacity=".35" stroke-dasharray="3 4"/><text x="4" y="${+y(20) - 3}" fill="#f6d36b" fill-opacity=".6" font-size="9" font-family="Geist Mono, monospace">Damp</text>` +
+    `<line x1="0" x2="${W}" y1="${y(70)}" y2="${y(70)}" stroke="#f6d36b" stroke-opacity=".35" stroke-dasharray="3 4"/><text x="4" y="${+y(70) - 3}" fill="#f6d36b" fill-opacity=".6" font-size="9" font-family="Geist Mono, monospace">Soaked</text>` +
+    `<path d="${line}L${W} ${H}L0 ${H}Z" fill="url(#gf)"/><path d="${line}" fill="none" stroke="#7fd6ff" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
+  const v = vals[actor];
+  document.getElementById('live-n').textContent = v.toFixed(1);
+  document.getElementById('live-lvl').textContent = v >= 70 ? 'Soaked' : v >= 20 ? 'Damp' : 'Dry';
+  const t = document.getElementById('trk'); t.querySelector('.fill').style.width = v + '%'; t.querySelector('.knob').style.left = v + '%';
+}
+const log = document.getElementById('log');
+function addLog(tm, who, from, to, why) {
+  const e = document.createElement('div'); e.className = 'le';
+  e.innerHTML = `<span class="tm">${tm}</span><span><b>Wetness</b> <span class="ch">${from} → ${to}</span><small>${why} · ${who}</small></span>`;
+  log.prepend(e); while (log.children.length > 40) log.lastChild.remove();
+}
+[['14:19:52', 'Lydia', '58', '61', 'Rain'], ['14:19:40', 'Player', '—', 'Damp', 'level @Damp is true'], ['14:19:12', 'Player', '0', '30', 'In the water (ended)'], ['14:18:03', 'Faralda', '12', '0', 'Becomes dry']]
+  .reverse().forEach((x) => addLog(...x));
+let tick = 0;
+setInterval(() => {
+  vals.Player = Math.min(100, vals.Player + 0.6); vals.Lydia = Math.min(100, vals.Lydia + 0.6);
+  for (const a in hist) { hist[a].push(vals[a]); hist[a].shift(); }
+  document.querySelector('#who [data-a="Player"] .mv').textContent = Math.round(vals.Player) + '%';
+  document.querySelector('#who [data-a="Lydia"] .mv').textContent = Math.round(vals.Lydia) + '%';
+  document.querySelector('.nav-i.sel .v') && (document.querySelector('.nav-i[data-pg="dial"] .v').textContent = Math.round(vals.Player) + '%');
+  draw();
+  if (++tick % 4 === 0) { const d = new Date(); addLog(d.toTimeString().slice(0, 8), 'Player', (vals.Player - 2.4).toFixed(1), vals.Player.toFixed(1), 'Rain'); }
+}, 500);
+draw();
+</script>
+</body>
+</html>

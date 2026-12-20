@@ -29,6 +29,9 @@
 #include "ConditionEngine/Common.h"
 
 #include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace ConditionEngine {
 
@@ -44,6 +47,8 @@ namespace ConditionEngine {
     // The presets compiled into the library (presets/*.json in the repository: the shared
     // survival values). Load them before the preset directory, so files can replace them.
     std::size_t LoadBuiltinPresets();
+    // The same presets parsed, as (file name, JSON); the dials read their "dials" sections. Invalid ones are skipped.
+    std::vector<std::pair<std::string, nlohmann::json>> ParseBuiltinPresets();
 
     // Loads every *.json file in the directory (non-recursive, sorted by name so
     // later files deterministically override earlier ones). Missing directory = 0.

@@ -24,6 +24,8 @@
 
 #include <spdlog/sinks/basic_file_sink.h>
 
+#include <atomic>
+
 namespace {
     void InitializeLog() {
         auto path = SKSE::log::log_directory();
@@ -37,6 +39,42 @@ namespace {
         spdlog::set_default_logger(std::move(log));
         spdlog::set_pattern("[%H:%M:%S.%e] [%^%l%$] %v");
     }
+
+    // A load between kPreLoadGame and kPostLoadGame (the dials session starts at kPostLoadGame)
+    std::atomic<bool> g_loadPending{false};
+
+    // What a game load clears (pushed values, script state); a new game, or a load, comes next
+    void ClearForLoad() {
+        ConditionEngine::Availability::Get().RefreshLoadedPlugins();
+        ConditionEngine::OarConditions::OnGameLoad();
+        ConditionEngine::Papyrus::ClearScriptState();
+        ConditionEngine::PushedValues::Get().ClearAll();  // pushed values are never saved
+        ConditionEngine::PapyrusCalls::Get().ClearAll();
+        ConditionEngine::Watcher::Get().OnGameLoad();
+    }
+
+    void StartSession() {
+        ConditionEngine::Dials::Service::Get().OnSessionStart();
+        ConditionEngine::Dials::Events::OnSessionStart();
+        ConditionEngine::SkyrimNet::OnSessionStart();
+    }
+
+    // "coc" from the main menu goes into the world with no kNewGame and no load. When the loading screen closes
+    // in the world with no session, start one, the same as a new game.
+    struct WorldWithoutLoad final : RE::BSTEventSink<RE::MenuOpenCloseEvent> {
+        RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* e, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override {
+            if (!e || e->opening || e->menuName != RE::LoadingMenu::MENU_NAME) return RE::BSEventNotifyControl::kContinue;
+            auto& dials = ConditionEngine::Dials::Service::Get();
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (dials.InSession() || g_loadPending.load() || !player || !player->GetParentCell()) return RE::BSEventNotifyControl::kContinue;
+            SKSE::log::info("Dials: in the world with no new game and no load (coc from the main menu?): starting the session");
+            ClearForLoad();
+            dials.OnSessionEnd();
+            StartSession();
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+    WorldWithoutLoad g_worldWithoutLoad;
 
     void OnMessage(SKSE::MessagingInterface::Message* message) {
         switch (message->type) {
@@ -75,33 +113,27 @@ namespace {
                         ConditionEngine::Editor::InstallHotkey();
                         dials.onTick = [] { ConditionEngine::SkyrimNet::Tick(); };
                         ConditionEngine::SkyrimNet::Install();
+                        if (auto* ui = RE::UI::GetSingleton()) ui->AddEventSink<RE::MenuOpenCloseEvent>(&g_worldWithoutLoad);
                     });
                 }
                 break;
             }
             case SKSE::MessagingInterface::kPreLoadGame:
             case SKSE::MessagingInterface::kNewGame:
-                ConditionEngine::Availability::Get().RefreshLoadedPlugins();
-                ConditionEngine::OarConditions::OnGameLoad();
-                ConditionEngine::Papyrus::ClearScriptState();
-                ConditionEngine::PushedValues::Get().ClearAll();  // pushed values are never saved
-                ConditionEngine::PapyrusCalls::Get().ClearAll();
-                ConditionEngine::Watcher::Get().OnGameLoad();
+                ClearForLoad();
+                ConditionEngine::Dials::Service::Get().OnSessionEnd();
                 if (message->type == SKSE::MessagingInterface::kPreLoadGame) {
-                    ConditionEngine::Dials::Service::Get().OnSessionEnd();
+                    g_loadPending.store(true);
                     break;
                 }
                 // a new game: no load follows
-                ConditionEngine::Dials::Service::Get().OnSessionEnd();
-                ConditionEngine::Dials::Service::Get().OnSessionStart();
-                ConditionEngine::Dials::Events::OnSessionStart();
-                ConditionEngine::SkyrimNet::OnSessionStart();
+                g_loadPending.store(false);
+                StartSession();
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
+                g_loadPending.store(false);
                 ConditionEngine::Availability::Get().RefreshLoadedPlugins();
-                ConditionEngine::Dials::Service::Get().OnSessionStart();
-                ConditionEngine::Dials::Events::OnSessionStart();
-                ConditionEngine::SkyrimNet::OnSessionStart();
+                StartSession();
                 break;
             default:
                 break;

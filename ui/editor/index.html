@@ -8,15 +8,17 @@
 </head>
 <body>
 <div id="app">
-  <aside id="side">
-    <header class="brand">
+  <header id="top">
+    <div class="brand">
       <span class="brand-mark">◉</span>
-      <div>
-        <h1>ConditionEngine</h1>
-        <p class="sub">Dials, conditions and values</p>
-      </div>
-      <button id="close" class="icon" title="Close the editor (Esc)">✕</button>
-    </header>
+      <div><h1>ConditionEngine</h1></div>
+    </div>
+    <div class="top-gap"></div>
+    <button id="act-toggle" class="on" title="Show or hide the changes as they occur">Activity</button>
+    <button id="close" title="Close the editor">Close <span class="kbd">Esc</span></button>
+  </header>
+
+  <aside id="side">
     <div class="tabs">
       <button class="tab active" data-tab="dials">Dials</button>
       <button class="tab" data-tab="conditions">Conditions</button>
@@ -32,7 +34,8 @@
     <div id="list"></div>
     <div id="status" class="status"></div>
     <div id="sn-status" class="status"></div>
-    <div id="key-row" class="status key-row">Key to open: <b id="key-name">F10</b> <button id="key-change" class="small">Change</button></div>
+    <div id="size-row" class="status key-row hidden">Size <span id="size-pick"></span></div>
+    <div id="key-row" class="status key-row">Key that opens the editor <b id="key-name">F10</b> <button id="key-change" class="small">Change</button></div>
   </aside>
 
   <main id="main">
@@ -45,6 +48,7 @@
 
     <div id="editor" class="hidden">
       <div class="ed-head">
+        <div class="ed-tile" id="f-tile">◉</div>
         <div class="ed-title">
           <input id="f-label" class="title-input" placeholder="Name of the dial">
           <div class="ed-meta">
@@ -53,8 +57,9 @@
           </div>
         </div>
         <div class="ed-actions">
-          <button id="duplicate" title="Make a new dial from a copy of this dial">Copy</button>
-          <button id="revert" class="danger">Delete</button>
+          <span id="unsaved" class="unsaved hidden">Not saved</span>
+          <button id="duplicate" class="ghost small" title="Make a new dial from a copy of this dial">Make a copy</button>
+          <button id="revert" class="ghost small danger">Delete</button>
           <button id="save" class="primary">Save</button>
         </div>
       </div>
@@ -62,153 +67,154 @@
       <div id="messages"></div>
 
       <section id="live" class="card live">
-        <div class="live-row">
+        <div class="live-big">
+          <span class="live-lab">Now · <span id="live-name">Player</span></span>
           <div class="live-value"><span id="live-number">0</span><span id="live-unit"></span></div>
-          <div class="bar"><div id="live-bar"></div></div>
+          <span class="live-level" id="live-level"></span>
+          <span class="hint live-who" id="live-who"></span>
         </div>
-        <div class="live-row controls">
-          <input id="live-slider" type="range" min="0" max="100" step="1" title="Set the value now, to test">
-          <button id="live-reset">Reset</button>
-          <button id="live-toggle">On / off</button>
-          <button id="live-cycle">Next</button>
-          <span class="hint" id="live-who"></span>
+        <div class="live-graph">
+          <div id="live-actors" class="who-row"></div>
+          <svg id="live-spark" class="spark" viewBox="0 0 600 70"></svg>
+          <div class="live-ctl">
+            <span class="lbl">Set now (test)</span>
+            <div id="live-track" class="track" title="Click or drag to set the value now. Rules continue to change it."><div class="fill"></div><div class="knob"></div></div>
+            <button id="live-toggle" class="small">On / off</button>
+            <button id="live-cycle" class="small">Next</button>
+            <button id="live-reset" class="small" title="Go back to the start value">Reset</button>
+          </div>
         </div>
-        <div id="live-actors"></div>
       </section>
 
       <div id="form">
-        <section class="card">
-          <h3>The dial</h3>
-          <div class="seg" id="f-kind-seg">
-            <button data-kind="number">Number</button>
-            <button data-kind="toggle">On / off</button>
-            <button data-kind="choice">Options</button>
-          </div>
-          <div class="grid basics">
-            <label class="when-number">From <input id="f-min" type="number" step="any"></label>
-            <label class="when-number">To <input id="f-max" type="number" step="any"></label>
-            <label>Start value <span id="f-default-box"><input id="f-default" type="text"></span></label>
-          </div>
-          <div id="options-box" class="when-choice">
-            <h4>Options</h4>
-            <div id="options"></div>
-            <button id="add-option" class="small">+ Option</button>
-          </div>
-        </section>
+        <div class="sec-h"><h3>Rules</h3><span class="hint" id="rules-count"></span></div>
+        <p class="sec-d">A rule changes the dial when a thing occurs. The rules run from top to bottom. Click a rule to change it.</p>
+        <div id="rules"></div>
+        <button id="add-rule" class="add-rule">+ Add a rule</button>
 
-        <section class="card">
-          <h3>Who has the dial</h3>
-          <div class="grid">
-            <label>Scope
-              <select id="f-scope">
-                <option value="global">One value for the game</option>
-                <option value="player">The player only</option>
-                <option value="actor">Each actor has a value</option>
-              </select>
-            </label>
-            <label class="when-actor">Which actors
-              <select id="f-track-preset">
-                <option value="IsPlayer || IsFollower">The player and followers</option>
-                <option value="IsFollower &amp;&amp; !IsPlayer">Followers only</option>
-                <option value="!IsPlayer">All NPCs</option>
-                <option value="true">All actors</option>
-                <option value="custom">Other (use conditions)</option>
-              </select>
-            </label>
-          </div>
-          <div id="f-track-box"></div>
-        </section>
+        <div class="sec-h"><h3>Levels with names</h3><button id="add-condition" class="small">+ Add a level</button></div>
+        <p class="sec-d">A level is a condition with a name. Rules, other mods and SkyrimNet prompts use it as <code>@Name</code>.</p>
+        <div class="card" id="conditions"></div>
 
-        <section class="card">
-          <div class="card-head"><h3>Rules</h3><button id="add-rule" class="small primary">+ Rule</button></div>
-          <p class="hint">A rule changes the dial when a thing occurs. The rules run from top to bottom.</p>
-          <div id="rules"></div>
-        </section>
+        <div id="sn-sec" class="hidden">
+          <div class="sec-h"><h3>In SkyrimNet</h3><button id="sn-check" class="small">Check now</button></div>
+          <p class="sec-d">Asks SkyrimNet which NPCs get the knowledge of each level now, and shows which NPCs ConditionEngine offers the AI actions to.</p>
+          <div class="card" id="sn-box"><div class="hint pad">Click Check now.</div></div>
+        </div>
 
-        <section class="card">
-          <div class="card-head"><h3>Named conditions</h3><button id="add-condition" class="small">+ Condition</button></div>
-          <p class="hint">Give a level of the dial a name. Other mods use the name as <code>@Name</code>.</p>
-          <div id="conditions"></div>
-        </section>
+        <div class="sec-h"><h3>The dial</h3></div>
+        <div class="card">
+          <div class="srow"><div class="w"><b>Kind</b><span>A number, on or off, or options with names.</span></div>
+            <div class="c"><div class="seg" id="f-kind-seg">
+              <button data-kind="number">Number</button>
+              <button data-kind="toggle">On / off</button>
+              <button data-kind="choice">Options</button>
+            </div></div></div>
+          <div class="srow when-number"><div class="w"><b>Range</b><span>The lowest value and the highest value.</span></div>
+            <div class="c"><span class="lbl">From</span><input id="f-min" type="number" step="any"><span class="lbl">to</span><input id="f-max" type="number" step="any"></div></div>
+          <div class="srow"><div class="w"><b>Start value</b><span>The value in a new game, and after Reset.</span></div>
+            <div class="c"><span id="f-default-box"><input id="f-default" type="text"></span></div></div>
+          <div class="srow when-choice" id="options-box"><div class="w"><b>Options</b><span>Each option has a number and a name.</span>
+            <div id="options"></div><button id="add-option" class="small" style="margin-top:8px">+ Option</button></div></div>
+          <div class="srow"><div class="w"><b>Who has a value</b><span>One value for the game, or one value for each actor.</span></div>
+            <div class="c"><select id="f-scope">
+              <option value="global">The game (one value)</option>
+              <option value="player">The player only</option>
+              <option value="actor">Each actor</option>
+            </select></div></div>
+          <div class="srow when-actor"><div class="w"><b>Which actors</b><span>The dial follows these actors. Fewer actors use less time.</span></div>
+            <div class="c"><select id="f-track-preset">
+              <option value="IsPlayer || IsFollower">The player and followers</option>
+              <option value="IsFollower &amp;&amp; !IsPlayer">Followers only</option>
+              <option value="!IsPlayer">All NPCs</option>
+              <option value="true">All actors</option>
+              <option value="custom">Actors that agree with conditions</option>
+            </select></div></div>
+          <div class="srow sub-box" id="f-track-box"></div>
+        </div>
 
         <details class="card fold" id="f-more">
-          <summary>More settings</summary>
-          <label class="wide">Description <input id="f-description" placeholder="What the dial shows. Other people see this text in lists."></label>
-          <div class="grid">
-            <label class="when-number">Unit <input id="f-unit" placeholder="%, hours"></label>
-            <label class="check when-number"><input id="f-integer" type="checkbox"> Whole numbers only</label>
-            <label>Category <input id="f-category" list="categories" placeholder="dials"></label>
-            <label>Icon <input id="f-icon" placeholder="Optional"></label>
-            <label class="check"><input id="f-persist" type="checkbox"> Keep the value in the save game</label>
-            <label class="check" title="Open Animation Replacer submods can compare the dial with a number (the ConditionEngineDial condition). Off by default."><input id="f-oar" type="checkbox"> Animation mods (OAR) can read it</label>
-            <label class="check"><input id="f-enabled" type="checkbox"> Rules run</label>
-          </div>
-          <div class="grid">
-            <label title="When the value goes across one of these numbers, the dial sends Dials_Changed. This also occurs when a rate moves it.">Send an event at <input id="f-thresholds" placeholder="25, 50, 75"></label>
-            <label title="The smallest change that counts. Leave empty for automatic.">Precision <input id="f-precision" type="number" step="any" placeholder="Automatic"></label>
-            <label title="The dial gives its value to these combined values. Example: $hunger for players without a survival mod.">Gives its value to <input id="f-provides" placeholder="hunger, cold"></label>
-            <label title="A combined value uses the source with the highest priority that has a value.">Priority <input id="f-priority" type="number" placeholder="50"></label>
-          </div>
-          <div class="row end"><button id="mode" class="small" title="Edit all settings as JSON text">Edit as JSON</button></div>
+          <summary>More settings <span>description, category, events, save game, animation mods</span></summary>
+          <div class="srow"><div class="w"><b>Description</b><span>Other people see this text in lists.</span></div>
+            <div class="c grow"><input id="f-description" placeholder="What the dial shows"></div></div>
+          <div class="srow when-number"><div class="w"><b>Unit</b><span>Shown after the value, for example % or h.</span></div>
+            <div class="c"><input id="f-unit" placeholder="%" style="width:84px"></div></div>
+          <div class="srow"><div class="w"><b>Category</b><span>The group in the lists.</span></div>
+            <div class="c"><input id="f-category" list="categories" placeholder="dials" style="width:180px"></div></div>
+          <div class="srow"><div class="w"><b>Icon</b><span>One character or emoji for the lists. Optional.</span></div>
+            <div class="c"><input id="f-icon" placeholder="◉" style="width:84px"></div></div>
+          <div class="srow"><div class="w"><b>Send an event at</b><span>When the value goes across one of these numbers, the dial sends Dials_Changed. This also occurs when a rate moves it.</span></div>
+            <div class="c"><input id="f-thresholds" placeholder="25, 50, 75" style="width:180px"></div></div>
+          <div class="srow"><div class="w"><b>Gives its value to</b><span>Combined values that use this dial, for example $hunger for players without a survival mod.</span></div>
+            <div class="c"><input id="f-provides" placeholder="hunger, cold" style="width:180px"></div></div>
+          <div class="srow"><div class="w"><b>Priority</b><span>A combined value uses the source with the highest priority that has a value.</span></div>
+            <div class="c"><input id="f-priority" type="number" placeholder="50"></div></div>
+          <div class="srow"><div class="w"><b>Precision</b><span>The smallest change that counts. Empty: automatic.</span></div>
+            <div class="c"><input id="f-precision" type="number" step="any" placeholder="Auto"></div></div>
+          <div class="srow when-number"><div class="w"><b>Whole numbers only</b><span>The dial rounds each value.</span></div>
+            <div class="c"><input id="f-integer" type="checkbox"></div></div>
+          <div class="srow"><div class="w"><b>Keep the value in the save game</b><span>Off: the value starts again at each load.</span></div>
+            <div class="c"><input id="f-persist" type="checkbox"></div></div>
+          <div class="srow"><div class="w"><b>Animation mods (OAR) can read it</b><span>Open Animation Replacer submods can compare the dial with a number (the ConditionEngineDial condition).</span></div>
+            <div class="c"><input id="f-oar" type="checkbox"></div></div>
+          <div class="srow"><div class="w"><b>Rules run</b><span>Off: the rules stop. Scripts and mods can still change the value.</span></div>
+            <div class="c"><input id="f-enabled" type="checkbox"></div></div>
+          <div class="srow"><div class="w"><b>Edit as JSON</b><span>All the settings as text. For advanced users.</span></div>
+            <div class="c"><button id="mode" class="small">Open JSON</button></div></div>
         </details>
 
         <details class="card fold">
-          <summary>Use the dial in prompts and scripts</summary>
-          <p class="hint">Copy a line into a SkyrimNet prompt, an expression or a Papyrus script. Save the dial first.</p>
+          <summary>Use the dial in prompts and scripts <span>copy a line. Save the dial first.</span></summary>
           <div id="dial-snippets"></div>
         </details>
       </div>
 
-      <section id="json-box" class="card hidden">
-        <div class="card-head"><h3>JSON</h3><button id="mode-back" class="small">Back to the form</button></div>
+      <section id="json-box" class="card pad hidden">
+        <div class="sec-h" style="margin-top:0"><h3>JSON</h3><button id="mode-back" class="small">Back to the form</button></div>
         <textarea id="json" spellcheck="false"></textarea>
       </section>
     </div>
 
     <div id="named" class="hidden">
       <div class="ed-head">
+        <div class="ed-tile" id="n-tile">@</div>
         <div class="ed-title">
           <input id="n-label" class="title-input" placeholder="Name">
           <div class="ed-meta"><span id="n-sigil" class="dollar">@</span><input id="n-name" class="id-input" placeholder="name" spellcheck="false" title="The name that expressions, prompts and scripts use. Letters, digits and _ only."><span id="n-origin" class="badge"></span></div>
         </div>
         <div class="ed-actions">
-          <button id="n-explain" title="Show why this is true or false now, for the player">Why?</button>
-          <button id="n-copy" title="Make your own copy that you can change">Make a copy</button>
-          <button id="n-delete" class="danger">Delete</button>
+          <button id="n-explain" class="ghost small" title="Show why this is true or false now, for the player">Why?</button>
+          <button id="n-copy" class="ghost small" title="Make your own copy that you can change">Make a copy</button>
+          <button id="n-delete" class="ghost small danger">Delete</button>
           <button id="n-save" class="primary">Save</button>
         </div>
       </div>
       <div id="n-messages"></div>
       <section id="n-links" class="card links hidden"></section>
-      <section class="card">
-        <h3 id="n-expr-label">True when</h3>
-        <div id="n-picker" class="n-condition-only"></div>
-        <div class="n-value-only">
-          <div class="expr-wrap">
-            <textarea id="n-expr" class="expr" rows="2" spellcheck="false" placeholder="$hunger * 0.5 + $fatigue * 0.5"></textarea>
-          </div>
-          <div class="row" id="n-value-tools"></div>
+      <div class="sec-h"><h3 id="n-expr-label">True when</h3></div>
+      <div id="n-picker" class="n-condition-only"></div>
+      <div class="n-value-only">
+        <div class="expr-wrap">
+          <textarea id="n-expr" class="expr" rows="2" spellcheck="false" placeholder="$hunger * 0.5 + $fatigue * 0.5"></textarea>
         </div>
-        <pre id="n-why" class="why-box hidden"></pre>
-      </section>
-      <details class="card fold n-condition-only" id="n-knowledge-box">
-        <summary>What NPCs know when it is true (SkyrimNet)</summary>
-        <textarea id="n-knowledge" rows="3" placeholder="You are in a manic phase. You are restless, you talk fast and you go from idea to idea."></textarea>
+        <div class="row" id="n-value-tools"></div>
+      </div>
+      <pre id="n-why" class="why-box hidden"></pre>
+      <details class="card fold n-condition-only" id="n-knowledge-box" style="margin-top:12px">
+        <summary>What NPCs know when it is true <span>SkyrimNet</span></summary>
+        <div class="inner"><textarea id="n-knowledge" rows="3" placeholder="You are in a manic period. You are restless, you talk fast and you go from idea to idea."></textarea></div>
       </details>
       <details class="card fold">
-        <summary>More settings</summary>
-        <label class="wide">Description <input id="n-description" placeholder="Other people see this text in lists."></label>
-        <div class="grid">
-          <label>Category <input id="n-category" list="categories"></label>
-          <label class="n-value-only">Unit <input id="n-unit" placeholder="%"></label>
-          <label class="n-value-only">From <input id="n-min" type="number" step="any"></label>
-          <label class="n-value-only">To <input id="n-max" type="number" step="any"></label>
-          <label class="n-value-only" title="This value gives its number to these combined values.">Gives its value to <input id="n-provides" placeholder="hunger"></label>
-          <label class="n-value-only" title="A combined value uses the source with the highest priority that has a value.">Priority <input id="n-priority" type="number" placeholder="50"></label>
-        </div>
+        <summary>More settings <span>description, category, range</span></summary>
+        <div class="srow"><div class="w"><b>Description</b><span>Other people see this text in lists.</span></div><div class="c grow"><input id="n-description"></div></div>
+        <div class="srow"><div class="w"><b>Category</b><span>The group in the lists.</span></div><div class="c"><input id="n-category" list="categories" style="width:180px"></div></div>
+        <div class="srow n-value-only"><div class="w"><b>Unit</b></div><div class="c"><input id="n-unit" placeholder="%" style="width:84px"></div></div>
+        <div class="srow n-value-only"><div class="w"><b>Range</b><span>The lowest value and the highest value.</span></div><div class="c"><span class="lbl">From</span><input id="n-min" type="number" step="any"><span class="lbl">to</span><input id="n-max" type="number" step="any"></div></div>
+        <div class="srow n-value-only"><div class="w"><b>Gives its value to</b><span>Combined values that use this value.</span></div><div class="c"><input id="n-provides" placeholder="hunger" style="width:180px"></div></div>
+        <div class="srow n-value-only"><div class="w"><b>Priority</b><span>A combined value uses the source with the highest priority that has a value.</span></div><div class="c"><input id="n-priority" type="number" placeholder="50"></div></div>
       </details>
       <details class="card fold">
-        <summary>Use it in prompts and scripts</summary>
+        <summary>Use it in prompts and scripts <span>copy a line</span></summary>
         <div id="n-snippets"></div>
       </details>
     </div>
@@ -216,11 +222,12 @@
 
   <aside id="activity">
     <h3>Activity</h3>
+    <p class="hint">The changes, as they occur.</p>
     <div id="log"></div>
     <div class="signal">
       <h4>Send an event (test)</h4>
-      <input id="sig-name" placeholder="Event name" list="event-names">
-      <div class="row"><input id="sig-number" type="number" placeholder="Number" step="any"><button id="sig-send">Send</button></div>
+      <div class="row" id="sig-name-box"><input id="sig-name" placeholder="Event name"></div>
+      <div class="row"><input id="sig-number" type="number" placeholder="Number" step="any"><button id="sig-send" class="primary small">Send</button></div>
     </div>
   </aside>
 </div>

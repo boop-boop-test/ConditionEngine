@@ -417,7 +417,7 @@ namespace ConditionEngine {
                    ActorState<MountingCondition>());
         actorState("InWater", "In Water", "💧", "Actor is standing or wading in water", {"InWaterCondition"},
                    ActorState<InWaterCondition>());
-        actorState("LoveScene", "In Love Scene", "💞", "Actor is in an OStim/SexLab scene (needs a provider)",
+        actorState("LoveScene", "In Love Scene", "💞", "Actor is in an OStim or SexLab scene",
                    {"LoveSceneCondition"}, ActorState<LoveSceneCondition>());
         actorState("Combat", "In Combat", "🗡️", "Actor is in combat", {"CombatCondition"}, ActorState<CombatCondition>());
 

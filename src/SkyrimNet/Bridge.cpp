@@ -11,6 +11,7 @@
 
 #include <condition_variable>
 #include <format>
+#include <thread>
 #include <unordered_set>
 
 namespace ConditionEngine::SkyrimNet {
@@ -52,6 +53,7 @@ namespace ConditionEngine::SkyrimNet {
         std::vector<std::string> g_conditionNames;
         std::vector<std::pair<std::string, CE_ValueHandle>> g_values;
         std::vector<Service::AiAction> g_actions;
+        std::vector<Service::PromptText> g_prompts;  // levels' text for SkyrimNet's character bio
 
         std::unordered_set<std::string> g_eventTypes;  // callbacks registered
         std::unordered_set<std::string> g_actionNames;  // actions registered
@@ -87,6 +89,7 @@ namespace ConditionEngine::SkyrimNet {
                 Problem(std::string("catalog not readable: ") + e.what());
             }
             g_actions = Service::Get().AiActions();
+            g_prompts = Service::Get().PromptTexts();
         }
 
         void Refresh(RE::FormID fid) {
@@ -114,7 +117,29 @@ namespace ConditionEngine::SkyrimNet {
                     eligible[action.name] = any;
                 }
             }
-            const nlohmann::json answer = {{"conditions", std::move(conditions)}, {"values", std::move(values)}, {"ready", actor != nullptr}};
+            // The bio hooks: "hook_speech" etc., one line ("- text") per true level, "" when none. Flat keys, because
+            // SkyrimNet follows one dot after a decorator: condition_engine(actorUUID).hook_speech
+            std::map<std::string, std::string> hooks;
+            for (const auto h : Dials::kPromptHooks) hooks[std::string(h)];
+            if (actor) {
+                const char* name = actor->GetName();
+                const std::string who = name && *name ? name : "Someone";
+                for (const auto& p : g_prompts) {
+                    bool on = false;
+                    if (auto it = conditions.find(p.condition); it != conditions.end()) on = it->get<bool>();
+                    else on = ConditionEngine_EvaluateNamed(p.condition.c_str(), actor) == 1;
+                    if (!on) continue;
+                    std::string text = p.text;
+                    for (auto pos = text.find("{name}"); pos != std::string::npos; pos = text.find("{name}", pos + who.size())) {
+                        text.replace(pos, 6, who);
+                    }
+                    auto& out = hooks[p.hook];
+                    if (!out.empty()) out += "\n";
+                    out += "- " + text;
+                }
+            }
+            nlohmann::json answer = {{"conditions", std::move(conditions)}, {"values", std::move(values)}, {"ready", actor != nullptr}};
+            for (auto& [hook, text] : hooks) answer["hook_" + hook] = std::move(text);
             {
                 std::lock_guard lock(g_mutex);
                 auto& e = g_cache[fid];
@@ -180,8 +205,9 @@ namespace ConditionEngine::SkyrimNet {
             const bool conditions = PublicRegisterDecorator(
                 kConditionsDecorator,
                 "ConditionEngine: every named condition (true / false) and named value (a number) for this actor: "
-                "{% if default(condition_engine(npc.UUID).conditions.Soaked, false) %}, "
-                "{{ default(condition_engine(npc.UUID).values.hunger, 0) }}. Kept fresh every second or two; "
+                "{% if default(at(condition_engine(npc.UUID).conditions, \"Soaked\"), false) %}, "
+                "{{ default(at(condition_engine(npc.UUID).values, \"hunger\"), 0) }}. Read names with at(): SkyrimNet does not "
+                "follow a second dot after a decorator. Kept fresh every second or two; "
                 "\"ready\" is false until the first read for an actor arrives. Wrap names in default(): a "
                 "condition whose mod is missing is left out.",
                 [](RE::Actor* actor) -> std::string { return AnswerConditions(actor); });
@@ -248,11 +274,13 @@ namespace ConditionEngine::SkyrimNet {
                         }
                         return true;
                     },
-                    "", "Social", 50, "{}", "", "", "conditionengine,dials");
+                    // No tags: SkyrimNet treats each tag as an eligibility gate, and a tag without an
+                    // eligibility function never passes, so a tagged action is never offered
+                    "", "Social", 50, "{}", "", "", "");
                 if (ok) {
                     g_actionNames.insert(Dials::Lower(name));
                     SKSE::log::info("SkyrimNet bridge: AI action '{}'{}", name,
-                                    late ? " (added after start-up: SkyrimNet may only offer it after a restart)" : "");
+                                    late ? " (added after start-up)" : "");
                 } else {
                     Problem("AI action '" + name + "' not registered (name taken?)");
                 }
@@ -275,7 +303,7 @@ namespace ConditionEngine::SkyrimNet {
                 Problem(std::string("world knowledge not readable: ") + e.what());
             }
             for (const auto& k : Service::Get().KnowledgeEntries()) {
-                const auto condition = std::format("default(condition_engine(actorUUID).conditions.{}, false)", k.condition);
+                const auto condition = std::format("default(at(condition_engine(actorUUID).conditions, \"{}\"), false)", k.condition);
                 const auto display = kKnowledgePrefix + k.condition;
                 if (PublicAddWorldKnowledge(k.text.c_str(), condition.c_str(), true, 0.7f, display.c_str()) > 0) ++added;
                 else Problem("world knowledge for @" + k.condition + " not added");
@@ -404,8 +432,78 @@ namespace ConditionEngine::SkyrimNet {
                 {"actions", std::move(actions)},
                 {"events", std::move(events)},
                 {"knowledge", Service::Get().KnowledgeEntries().size()},
+                {"promptTexts", Service::Get().PromptTexts().size()},
                 {"actorsCached", cached},
                 {"problems", g_problems}};
+    }
+
+    void Check(std::vector<std::uint32_t> actors, std::vector<std::string> knowledge, std::vector<std::string> actions,
+               std::function<void(nlohmann::json)> done) {
+        nlohmann::json out = {{"available", g_available}, {"version", g_version}};
+        if (!g_available) {
+            done(std::move(out));
+            return;
+        }
+        // Main thread: what ConditionEngine says (the conditions, and the answer to SkyrimNet's action question)
+        auto& engine = Service::Get().GetEngine();
+        nlohmann::json rows = nlohmann::json::array();
+        for (const auto fid : actors) {
+            auto* actor = Dials::ActorOf(fid);
+            nlohmann::json row = {{"actor", std::format("0x{:08X}", fid)}, {"loaded", actor && actor->Is3DLoaded()}};
+            nlohmann::json k = nlohmann::json::object();
+            for (const auto& name : knowledge) {
+                const auto r = actor ? ConditionEngine_EvaluateNamed(name.c_str(), actor) : -1;
+                k[name] = {{"condition", r == 1}, {"skyrimnet", false}};
+            }
+            row["knowledge"] = std::move(k);
+            nlohmann::json a = nlohmann::json::object();
+            for (const auto& name : actions) {
+                bool any = false;
+                for (const auto& action : g_actions) {
+                    if (Dials::Lower(action.name) != Dials::Lower(name)) continue;
+                    for (const auto& [dial, rule] : action.rules) any = any || engine.Eligible(dial, rule, fid);
+                }
+                a[name] = any;
+            }
+            row["actions"] = std::move(a);
+            rows.push_back(std::move(row));
+        }
+        nlohmann::json registered = nlohmann::json::object();
+        for (const auto& name : actions) registered[name] = g_actionNames.contains(Dials::Lower(name));
+        out["actionsRegistered"] = std::move(registered);
+
+        // A worker thread asks SkyrimNet: its knowledge lookup runs our decorator, which may wait for this thread
+        std::thread([out = std::move(out), rows = std::move(rows), actors, knowledge, done = std::move(done)]() mutable {
+            nlohmann::json registered = nlohmann::json::object();
+            for (const auto& name : knowledge) registered[name] = false;
+            try {
+                if (PublicGetWorldKnowledge) {
+                    for (const auto& k : nlohmann::json::parse(PublicGetWorldKnowledge(1000))) {
+                        const auto display = k.value("display_name", std::string());
+                        for (const auto& name : knowledge) {
+                            if (display == kKnowledgePrefix + name) registered[name] = true;
+                        }
+                    }
+                }
+                for (std::size_t i = 0; i < actors.size() && i < rows.size(); ++i) {
+                    if (!PublicGetWorldKnowledgeForActor) break;
+                    const auto list = nlohmann::json::parse(PublicGetWorldKnowledgeForActor(actors[i], 100, ""));
+                    for (const auto& k : list) {
+                        const auto display = k.value("display_name", std::string());
+                        for (const auto& name : knowledge) {
+                            if (display == kKnowledgePrefix + name) rows[i]["knowledge"][name]["skyrimnet"] = true;
+                        }
+                    }
+                }
+            } catch (const std::exception& e) {
+                out["error"] = e.what();
+            }
+            out["knowledgeRegistered"] = std::move(registered);
+            out["actors"] = std::move(rows);
+            if (auto* tasks = SKSE::GetTaskInterface()) {
+                tasks->AddTask([out = std::move(out), done = std::move(done)]() mutable { done(std::move(out)); });
+            }
+        }).detach();
     }
 
 } // namespace ConditionEngine::SkyrimNet

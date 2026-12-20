@@ -272,6 +272,11 @@ namespace ConditionEngine::Editor {
             j["editorKeyGamepad"] = gamepad;
             j["editorKeyError"] = g_keyError;
             j["pauseGame"] = g_pause;
+            // The editor's size: the player's choice (User.json), else [Editor] fUIScale; 0 = by the screen
+            const auto prefs = Service::Get().EditorPrefs();
+            j["uiScale"] = prefs.contains("uiScale") && prefs["uiScale"].is_number() ? prefs["uiScale"].get<double>()
+                                                                                    : Dials::GetSettings().uiScale;
+            j["uiScaleCan"] = g_api && g_view && g_api->hostVersionNumber >= 2609;
             return j;
         }
 
@@ -351,6 +356,22 @@ namespace ConditionEngine::Editor {
                     const char* filter = R"({"for": "User", "include": ["types", "values", "conditions", "categories"], "offered": false})";
                     Send("dials_catalog", CE::ReadString([&](char* b, std::uint32_t n) { return ce.GetCatalog(filter, b, n); }));
                 }
+            } else if (op == "forms") {
+                // The shared form search (ConditionEngine_SearchForms): keywords, items, NPCs, factions...
+                if (CE::Ready()) {
+                    const auto body = m.value("request", nlohmann::json::object()).dump();
+                    const auto& ce = CE::Get();
+                    Reply(m, ok, CE::ReadString([&](char* b, std::uint32_t n) { return ce.SearchForms(body.c_str(), b, n); }));
+                }
+            } else if (op == "lists") {
+                // Names this game used: mod events and menus seen, the SkyrimNet AI actions of the dials
+                auto lists = service.Seen();
+                nlohmann::json actions = nlohmann::json::array();
+                for (const auto& a : service.AiActions()) actions.push_back({{"name", a.name}, {"description", a.description}});
+                lists["aiActions"] = std::move(actions);
+                Reply(m, ok, lists.dump());
+            } else if (op == "now") {
+                Reply(m, ok, service.Now(m.value("exprs", nlohmann::json::array()), ActorFrom(m)).dump());
             } else if (op == "validate") {
                 Reply(m, service.Validate(id, m.value("json", nlohmann::json::object())));
             } else if (op == "save") {
@@ -400,6 +421,37 @@ namespace ConditionEngine::Editor {
                 auto status = SkyrimNet::Status();
                 status["dials"] = service.DialsFor(ActorFrom(m) ? ActorFrom(m) : kPlayer);
                 Reply(m, ok, status.dump());
+            } else if (op == "skyrimnetCheck") {
+                // What SkyrimNet gets for each actor: replied later, from SkyrimNet's answer
+                std::vector<std::uint32_t> actors;
+                for (const auto& a : m.value("actors", nlohmann::json::array())) {
+                    try {
+                        actors.push_back(a.is_number() ? a.get<std::uint32_t>() : static_cast<std::uint32_t>(std::stoul(a.get<std::string>(), nullptr, 0)));
+                    } catch (...) {
+                    }
+                    if (actors.size() >= 16) break;
+                }
+                if (actors.empty()) actors.push_back(kPlayer);
+                auto names = [&](const char* key) {
+                    std::vector<std::string> out;
+                    for (const auto& n : m.value(key, nlohmann::json::array())) {
+                        if (n.is_string()) out.push_back(n.get<std::string>());
+                    }
+                    return out;
+                };
+                SkyrimNet::Check(std::move(actors), names("knowledge"), names("actions"),
+                                 [m](nlohmann::json result) { Reply(m, {true, {}, {}}, result.dump()); });
+            } else if (op == "setScale") {
+                // The page asks for a size: now ("scale"), and with "save" the player's choice (0 = by the screen)
+                const double scale = std::clamp(m.value("scale", 1.0), 1.0, 3.0);
+                if (g_api && g_view && g_api->hostVersionNumber >= 2609) g_api->SetViewScale(g_view, static_cast<float>(scale));
+                if (m.contains("choice")) {
+                    std::string error;
+                    const double choice = m.value("choice", 0.0);
+                    nlohmann::json prefs = {{"uiScale", choice == 0.0 ? 0.0 : std::clamp(choice, 1.0, 3.0)}};
+                    if (!Service::Get().SetEditorPrefs(prefs, error)) SKSE::log::warn("Editor: the size was not saved: {}", error);
+                }
+                Reply(m, ok);
             } else if (op == "setEditorKey") {
                 Reply(m, SetEditorKey(m));
                 SendState();

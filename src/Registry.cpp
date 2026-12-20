@@ -1,5 +1,6 @@
 #include "ConditionEngine/Registry.h"
 #include "ConditionEngine/Availability.h"
+#include "ConditionEngine/Conditions/ActorStateConditions.h"
 #include "ConditionEngine/Stats.h"
 
 #include <mutex>
@@ -680,7 +681,8 @@ namespace ConditionEngine {
             std::shared_lock lock(mutex_);
             provider = loveSceneProvider_;
         }
-        return provider ? provider(actor) : false;
+        if (provider && provider(actor)) return true;
+        return IsInBuiltinLoveScene(actor);
     }
 
     float Registry::QueryTemperature(RE::Actor* actor) const {

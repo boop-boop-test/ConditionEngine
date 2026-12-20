@@ -5,6 +5,7 @@
 #include "../src/Dials/Engine.h"
 #include "../src/Dials/OarValues.h"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -94,7 +95,11 @@ namespace {
             if (auto pos = s.find(" * "); pos != std::string::npos) {
                 k = std::stod(s.substr(pos + 3));
                 s = s.substr(0, pos);
+            } else if (auto div = s.find(" / "); div != std::string::npos) {
+                k = 1.0 / std::stod(s.substr(div + 3));
+                s = s.substr(0, div);
             }
+            if (!s.empty() && (std::isdigit(static_cast<unsigned char>(s[0])) || s[0] == '.')) return sign * k * std::stod(s);
             auto v = Value(s, actor);
             if (!v) return std::nullopt;
             return sign * k * *v;
@@ -604,6 +609,20 @@ namespace {
         Check(HasError(R"({"rules": [{"while": true, "rate": 1, "tell": "hi"}]})", "does not work with"), "tell with while");
         Check(HasError(R"({"rules": [{"skyrimnet": "", "set": 1}]})", "event type"), "skyrimnet needs a type");
 
+        // Bio hooks: "skyrimnet": {hook: text} on a level
+        auto grudge = Parse("grudge", R"({
+            "scope": "actor", "track": "!IsPlayer",
+            "conditions": {"HoldsGrudge": {"expr": ">= 40", "knowledge": "You are angry.",
+                                           "skyrimnet": {"speech": "Short answers to the player.", "relationships": "{name} resents the player."}}}
+        })");
+        Check(grudge.prompts.size() == 1 && grudge.prompts.at("HoldsGrudge").size() == 2 &&
+                  grudge.prompts.at("HoldsGrudge").at("speech") == "Short answers to the player.",
+              "level bio hooks");
+        const auto grudgeAgain = ParseDial("grudge", grudge.ToJson(), "test");
+        Check(grudgeAgain.def && grudgeAgain.def->ToJson() == grudge.ToJson(), "bio hooks survive a round trip: " + grudge.ToJson().dump());
+        Check(HasError(R"({"conditions": {"X": {"expr": ">= 1", "skyrimnet": {"mood": "hi"}}}})", "no part 'mood'"), "an unknown bio hook");
+        Check(HasError(R"({"conditions": {"X": {"expr": ">= 1", "skyrimnet": "hi"}}})", "must be {"), "skyrimnet on a level is an object");
+
         constexpr ActorKey kLydia = 0xA2C94;
         FakeHost host;
         host.flags["IsFollower"][kLydia] = true;
@@ -767,6 +786,125 @@ namespace {
         oar.Clear();
     }
 
+    // ── Spreading NPCs over ticks ───────────────────────────────────────────
+    void SpreadTests() {
+        FakeHost host;
+        Engine e(host);
+        e.SetSpreadTicks(3);
+        Define(e, Parse("spread", R"({"scope": "actor", "track": "true", "range": [0, 1000], "rules": [{"while": true, "rate": 1}]})"));
+        std::vector<ActorKey> loaded = {kPlayer};
+        for (ActorKey a = 0x1000; a < 0x1000 + 30; ++a) loaded.push_back(a);
+        std::map<ActorKey, double> before;
+        bool playerEveryTick = true, spread = true;
+        for (int tick = 0; tick < 30; ++tick) {
+            for (ActorKey a : loaded) before[a] = Get(e, "spread", a);
+            e.Tick(0.2, 0, loaded);
+            int moved = 0;
+            for (ActorKey a : loaded) {
+                if (a == kPlayer) playerEveryTick = playerEveryTick && Get(e, "spread", a) > before[a];
+                else moved += Get(e, "spread", a) > before[a] ? 1 : 0;
+            }
+            if (tick > 3 && (moved == 0 || moved == 30)) spread = false;
+        }
+        Check(playerEveryTick, "the player runs every tick");
+        Check(spread, "NPCs are spread over the ticks: some run on each, not all");
+        bool sameSpeed = true;
+        for (ActorKey a : loaded) {
+            const double v = Get(e, "spread", a);
+            if (a != kPlayer && (v < 6.0 - 0.6 - 1e-6 || v > 6.0 + 1e-6)) {
+                sameSpeed = false;
+                std::cout << "  NPC " << a << " at " << v << " after 6 s\n";
+            }
+        }
+        Check(sameSpeed && Near(Get(e, "spread", kPlayer), 6.0), "a spread NPC's rate counts the time since its last run");
+        Check(e.TrackedActors("spread").size() == loaded.size(), "NPCs waiting for their slot stay tracked");
+    }
+
+    // ── A cycle cut into frame-long slices ───────────────────────────────────
+    void SliceTests() {
+        FakeHost host;
+        Engine e(host);
+        e.SetSlices(12);
+        Define(e, Parse("sliced", R"({"scope": "actor", "track": "true", "range": [0, 1000], "rules": [{"while": true, "rate": 1}]})"));
+        Define(e, Parse("sliced_global", R"({"range": [0, 1000], "rules": [{"while": true, "rate": 1}]})"));
+        std::vector<ActorKey> loaded = {kPlayer};
+        for (ActorKey a = 0x2000; a < 0x2000 + 24; ++a) loaded.push_back(a);
+        const double frame = 0.2 / 12;
+        int cycles = 0, busiest = 0, idleFrames = 0;
+        std::map<ActorKey, double> before;
+        for (int f = 0; f < 120; ++f) {  // 2 seconds of frames: 10 cycles
+            for (ActorKey a : loaded) before[a] = Get(e, "sliced", a);
+            cycles += e.Tick(frame, 0, loaded, 1) ? 1 : 0;
+            int moved = 0;
+            for (ActorKey a : loaded) moved += Get(e, "sliced", a) > before[a] ? 1 : 0;
+            busiest = std::max(busiest, moved);
+            idleFrames += moved == 0 ? 1 : 0;
+        }
+        Check(cycles == 10, "a new cycle every 12 slices: " + std::to_string(cycles));
+        Check(busiest < static_cast<int>(loaded.size()) / 2, "no frame runs every actor: at most " + std::to_string(busiest));
+        bool right = true;
+        for (ActorKey a : loaded) {
+            const double v = Get(e, "sliced", a);
+            if (v < 2.0 - 0.2 - 1e-6 || v > 2.0 + 1e-6) {
+                right = false;
+                std::cout << "  actor " << a << " at " << v << " after 2 s\n";
+            }
+        }
+        const double g = Get(e, "sliced_global");
+        Check(right && g >= 1.8 - 1e-6 && g <= 2.0 + 1e-6, "every pair moves at its rate over the frames");
+        // A slow frame runs every slice it skipped
+        for (ActorKey a : loaded) before[a] = Get(e, "sliced", a);
+        e.Tick(0.2, 0, loaded, 12);
+        bool all = true;
+        for (ActorKey a : loaded) {
+            const double moved = Get(e, "sliced", a) - before[a];  // the time since that pair's own last run
+            all = all && moved >= 0.2 - 1e-6 && moved <= 0.4 + 1e-6;
+        }
+        Check(all, "a frame that covers a whole cycle runs every pair, for the time since its last run");
+    }
+
+    // ── The built-in vampire dials (presets/ConditionEngine_Vampire.json) ───
+    void VampireTests() {
+#ifdef DIALS_SOURCE_DIR
+        constexpr ActorKey kSerana = 0x2002B74;
+        constexpr ActorKey kLydia = 0xA2C94;
+        Check(ParseGameEvent("vampirefeed") == GameEvent::VampireFeed && GameEventName(GameEvent::VampireFeed) == "VampireFeed",
+              "the VampireFeed game event");
+        std::ifstream in(std::string(DIALS_SOURCE_DIR) + "/presets/ConditionEngine_Vampire.json");
+        Check(in.good(), "presets/ConditionEngine_Vampire.json exists");
+        if (!in) return;
+        const auto file = nlohmann::json::parse(in, nullptr, true, true);
+        FakeHost host;
+        host.flags["HasKeyword(Vampire)"][kSerana] = true;
+        Engine e(host);
+        for (const auto& id : {"vampire_feeding", "vampire_fed"}) {
+            auto r = ParseDial(id, file["dials"][id], "built in");
+            for (const auto& w : r.warnings) std::cout << "  " << w << "\n";
+            Check(r.def && r.warnings.empty(), std::string(id) + " parses cleanly");
+            if (r.def) Define(e, *r.def);
+        }
+        const std::vector<ActorKey> loaded = {kPlayer, kSerana, kLydia};
+        e.Tick(0.1, 100, loaded);
+        EventInfo feed;
+        feed.actor = kSerana;
+        feed.other = kLydia;
+        feed.number = 0;
+        e.OnGameEvent(GameEvent::VampireFeed, feed);
+        Check(Get(e, "vampire_feeding", kSerana) == 1 && Get(e, "vampire_fed", kSerana) == 1, "a feed: feeding and fed are 1");
+        Check(Get(e, "vampire_fed", kLydia) == 0, "the one fed on is not a vampire: no value");
+        EventInfo player;
+        player.actor = kPlayer;
+        e.OnGameEvent(GameEvent::VampireFeed, player);
+        Check(Get(e, "vampire_fed", kPlayer) == 0, "only actors with the Vampire keyword have the dials");
+        e.Tick(5, 106, loaded);
+        Check(Get(e, "vampire_feeding", kSerana) == 1, "still feeding 5 seconds in");
+        Check(Near(Get(e, "vampire_fed", kSerana), 0.75, 0.02), "fed fades by 1/24 a game hour: " + Num(Get(e, "vampire_fed", kSerana)));
+        e.Tick(6, 118, loaded);
+        Check(Get(e, "vampire_feeding", kSerana) == 0, "feeding ends 10 seconds after the feed");
+        Check(Near(Get(e, "vampire_fed", kSerana), 0.25, 0.02), "half a day later: " + Num(Get(e, "vampire_fed", kSerana)));
+#endif
+    }
+
     // ── The shipped examples (and so the editor's templates) are valid ───────
     void ExampleFileTests() {
 #ifdef DIALS_SOURCE_DIR
@@ -803,5 +941,8 @@ void RunDialsTests(void (*check)(bool ok, const std::string& what)) {
     SkyrimNetTests();
     SendTests();
     OarTests();
+    VampireTests();
+    SpreadTests();
+    SliceTests();
     ExampleFileTests();
 }

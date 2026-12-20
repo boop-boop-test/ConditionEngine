@@ -1,0 +1,10 @@
+{# ConditionEngine: mood and temper now, after SkyrimNet's Personality & Psychology.
+   The text of each level that is true for this actor and has a "personality" text (ConditionEngine editor, ce ui).
+   Nothing when no level holds. #}
+{% if (render_mode == "full" or render_mode == "thoughts" or render_mode == "transform") and not suppress_host_persona %}
+{% set ce_text = default(condition_engine(actorUUID).hook_personality, "") %}
+{% if ce_text != "" %}
+### Mood Right Now
+{{ ce_text }}
+{% endif %}
+{% endif %}

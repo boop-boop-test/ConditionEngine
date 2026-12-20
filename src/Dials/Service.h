@@ -13,6 +13,8 @@
 #include "GameHost.h"
 
 #include <atomic>
+#include <chrono>
+#include <mutex>
 #include <functional>
 
 namespace ConditionEngine::Dials {
@@ -67,6 +69,13 @@ namespace ConditionEngine::Dials {
         nlohmann::json LiveValues();           // values and the log tail, for the open editor
         nlohmann::json Describe(const std::string& id);
         std::string Explain(const std::string& expression, ActorKey actor, bool isValue);
+        // Each condition expression now for the actor (0 = the player): true, false or null (does not
+        // compile). Main thread. The editor's "true now" marks.
+        nlohmann::json Now(const nlohmann::json& expressions, ActorKey actor);
+
+        // Mod events and menus this game sent since it started, for the editor's lists (any thread)
+        void NoteSeen(bool menu, const std::string& name);
+        nlohmann::json Seen();  // {"modEvents": [{name, count, ago}], "menus": [...]}, newest first
 
         std::uint32_t Subscribe(ChangedFn fn, void* user);
         void Unsubscribe(std::uint32_t id);
@@ -91,6 +100,12 @@ namespace ConditionEngine::Dials {
             std::string text;
         };
         std::vector<Knowledge> KnowledgeEntries();
+        struct PromptText {
+            std::string condition;  // @name it hangs on
+            std::string hook;       // kPromptHooks
+            std::string text;       // {name} is the actor's name
+        };
+        std::vector<PromptText> PromptTexts();  // levels' "skyrimnet" texts: dials and the user's conditions
         struct AiAction {
             std::string name;
             std::string description;
@@ -137,6 +152,13 @@ namespace ConditionEngine::Dials {
         std::string why_;
         std::atomic<bool> session_{false};
 
+        struct SeenName {
+            std::uint32_t count = 0;
+            std::chrono::steady_clock::time_point last;
+        };
+        std::mutex seenMutex_;
+        std::unordered_map<std::string, SeenName> seenEvents_, seenMenus_;
+
         std::recursive_mutex mutex_;  // layers and names
         std::map<std::string, Layers> layers_;  // lower-case id
         std::map<std::string, std::vector<std::string>> conditionNames_;  // lower-case id -> @names it registered
@@ -153,6 +175,10 @@ namespace ConditionEngine::Dials {
 
         std::atomic<bool> publishQueued_{false};
         std::chrono::steady_clock::time_point lastTick_{};
+        static constexpr int kFrameMs = 16;
+        int slices_ = 1;          // slices per cycle (iTickMs / a frame)
+        double sliceMs_ = 200.0;  // one slice
+        double sliceDebt_ = 0;    // slices the clock passed that no call ran yet
 
         // Mod events rules sent ("send"): sent at the start of the next tick, so two dials that answer
         // each other's events go one round per tick instead of looping at once

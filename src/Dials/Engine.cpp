@@ -172,6 +172,8 @@ namespace ConditionEngine::Dials {
                 orphans_.erase(it);
             }
         }
+        dial->seed = std::hash<std::string>{}(key);
+        dial->lastRun.clear();
         // Every value is published again (the game layer re-registered the value)
         for (auto& [actor, cell] : dial->cells) {
             const double exposed = dial->def.Exposed(cell.raw);
@@ -359,6 +361,19 @@ namespace ConditionEngine::Dials {
         if (!dial) return out;
         for (const auto& [actor, cell] : dial->cells) out.emplace_back(actor, dial->def.Exposed(cell.raw));
         std::sort(out.begin(), out.end());
+        return out;
+    }
+
+    std::vector<std::optional<double>> Engine::RuleAges(const std::string& id) const {
+        std::lock_guard lock(mutex_);
+        std::vector<std::optional<double>> out;
+        const Dial* dial = FindDial(id);
+        if (!dial) return out;
+        for (const auto& rule : dial->rules) {
+            double last = -1e300;
+            for (const auto& [actor, st] : rule.state) last = std::max(last, st.lastFiredReal);
+            out.push_back(last > -1e299 ? std::optional<double>(std::max(0.0, now_ - last)) : std::nullopt);
+        }
         return out;
     }
 
@@ -579,17 +594,31 @@ namespace ConditionEngine::Dials {
         }
     }
 
-    void Engine::Tick(double realDt, double gameHours, const std::vector<ActorKey>& loaded) {
+    bool Engine::Tick(double realDt, double gameHours, const std::vector<ActorKey>& loaded, std::uint32_t steps) {
         std::lock_guard lock(mutex_);
-        // A new window for sends: report what the last one refused
-        if (droppedSinceTick_ > 0) {
-            log_.push_back({now_, "", 0, 0, 0,
-                            "dropped " + std::to_string(droppedSinceTick_) + " mod events: rules may send " +
-                                std::to_string(kMaxSendsPerTick) + " in one tick"});
-            while (log_.size() > kLogSize) log_.pop_front();
+        const auto slices = static_cast<std::uint64_t>(slices_);
+        const auto npcSpace = slices * static_cast<std::uint64_t>(spreadTicks_);
+        const std::uint64_t run = std::min<std::uint64_t>(steps, npcSpace);
+        const std::uint64_t first = cursor_;  // this call runs slices first .. first + run - 1
+        cursor_ += run;
+        const bool newCycle = run > 0 && (first % slices == 0 || first % slices + run > slices);
+        // A pair's slice is run when it lies in [first, first + run), counted in its own space
+        const auto due = [&](std::uint64_t mix, std::uint64_t space) {
+            if (run >= space) return true;
+            return ((mix % space) + space - first % space) % space < run;
+        };
+
+        if (newCycle) {
+            // A new window for sends: report what the last one refused
+            if (droppedSinceTick_ > 0) {
+                log_.push_back({now_, "", 0, 0, 0,
+                                "dropped " + std::to_string(droppedSinceTick_) + " mod events: rules may send " +
+                                    std::to_string(kMaxSendsPerTick) + " in one tick"});
+                while (log_.size() > kLogSize) log_.pop_front();
+            }
+            sendsSinceTick_ = 0;
+            droppedSinceTick_ = 0;
         }
-        sendsSinceTick_ = 0;
-        droppedSinceTick_ = 0;
         realDt = std::max(0.0, realDt);
         now_ += realDt;
         const double previousGame = gameClockKnown_ ? gameHours_ : gameHours;
@@ -600,37 +629,16 @@ namespace ConditionEngine::Dials {
 
         ExpirePending();
 
-        std::unordered_set<ActorKey> loadedSet(loaded.begin(), loaded.end());
+        std::unordered_set<ActorKey> loadedSet;
+        if (newCycle) loadedSet.insert(loaded.begin(), loaded.end());
         for (auto& dialPtr : dials_) {
             Dial& dial = *dialPtr;
             if (!dial.def.enabled) continue;
             const auto& def = dial.def;
 
-            // Who the dial runs for this tick
-            std::vector<ActorKey> subjects;
-            if (def.scope == Scope::Global) {
-                subjects.push_back(0);
-            } else {
-                for (ActorKey a : loaded) {
-                    if (IsTracked(dial, a)) subjects.push_back(a);
-                }
-                std::erase_if(dial.trackCache, [&](const auto& e) { return !loadedSet.contains(e.first); });
-            }
-            dial.tracked = def.scope == Scope::Global ? std::vector<ActorKey>{} : subjects;
-            std::unordered_set<ActorKey> keys;
-            for (ActorKey s : subjects) keys.insert(CellKey(dial, s));
-            for (auto& compiled : dial.rules) {
-                // An actor that left starts a fresh "when" baseline when it comes back
-                std::erase_if(compiled.state, [&](const auto& e) {
-                    return !keys.contains(e.first) && e.second.lastFiredReal < now_ - 600.0;
-                });
-                for (auto& [key, st] : compiled.state) {
-                    if (!keys.contains(key)) st.last.reset();
-                }
-            }
-
-            // Timers fire for every subject at once
+            // Timers fire for every tracked subject on the call they fall due
             std::vector<bool> everyDue(def.rules.size(), false);
+            bool anyEveryDue = false;
             for (std::size_t i = 0; i < def.rules.size(); ++i) {
                 const auto& rule = def.rules[i];
                 if (!rule.enabled || rule.trigger != TriggerKind::Every) continue;
@@ -640,12 +648,62 @@ namespace ConditionEngine::Dials {
                     compiled.nextEvery = clockNow + rule.every;
                 } else if (clockNow >= compiled.nextEvery) {
                     everyDue[i] = true;
+                    anyEveryDue = true;
                     compiled.nextEvery = clockNow + rule.every;
+                }
+            }
+
+            // Who reaches their slice in this call. The player's and a global dial's come round every cycle, an
+            // NPC's every spreadTicks_ cycles. Tracked NPCs waiting for theirs stay tracked.
+            std::vector<ActorKey> subjects;
+            if (def.scope == Scope::Global) {
+                if (due(dial.seed, slices)) subjects.push_back(0);
+            } else if (run > 0) {
+                std::vector<ActorKey> tracked;
+                const std::unordered_set<ActorKey> wasTracked(dial.tracked.begin(), dial.tracked.end());
+                for (ActorKey a : loaded) {
+                    std::uint64_t mix = (static_cast<std::uint64_t>(a) * 0x9E3779B97F4A7C15ull) ^ dial.seed;
+                    mix ^= mix >> 31;
+                    if (a == kPlayer ? due(mix, slices) : due(mix, npcSpace)) {
+                        if (IsTracked(dial, a)) {
+                            subjects.push_back(a);
+                            tracked.push_back(a);
+                        } else {
+                            dial.lastRun.erase(a);  // tracked again later: a fresh start, not the whole gap
+                        }
+                    } else if (wasTracked.contains(a)) {
+                        tracked.push_back(a);
+                    }
+                }
+                dial.tracked = std::move(tracked);
+            }
+            if (newCycle) {
+                if (def.scope == Scope::Actor) {
+                    std::erase_if(dial.trackCache, [&](const auto& e) { return !loadedSet.contains(e.first); });
+                    std::erase_if(dial.lastRun, [&](const auto& e) { return !loadedSet.contains(e.first); });
+                }
+                std::unordered_set<ActorKey> keys;
+                if (def.scope == Scope::Global) keys.insert(0);
+                for (ActorKey s : dial.tracked) keys.insert(CellKey(dial, s));
+                for (auto& compiled : dial.rules) {
+                    // An actor that left starts a fresh "when" baseline when it comes back
+                    std::erase_if(compiled.state, [&](const auto& e) {
+                        return !keys.contains(e.first) && e.second.lastFiredReal < now_ - 600.0;
+                    });
+                    for (auto& [key, st] : compiled.state) {
+                        if (!keys.contains(key)) st.last.reset();
+                    }
                 }
             }
 
             for (ActorKey subject : subjects) {
                 const auto key = CellKey(dial, subject);
+                // The real time since this subject last ran (a cycle or more)
+                double subjectDt = realDt;
+                if (auto last = dial.lastRun.find(subject); last != dial.lastRun.end()) {
+                    subjectDt = std::max(0.0, now_ - last->second);
+                }
+                dial.lastRun[subject] = now_;
                 auto cellIt = dial.cells.find(key);
                 double gameDt = tickGameDt;
                 if (cellIt != dial.cells.end() && cellIt->second.lastGameHours >= 0) {
@@ -660,7 +718,7 @@ namespace ConditionEngine::Dials {
                         case TriggerKind::While: {
                             if (compiled.condition && !host_.Evaluate(compiled.condition, subject).value_or(false)) break;
                             if (compiled.onlyIf && !host_.Evaluate(compiled.onlyIf, subject).value_or(false)) break;
-                            const double dt = rule.clock == Clock::Game ? gameDt : realDt;
+                            const double dt = rule.clock == Clock::Game ? gameDt : subjectDt;
                             if (dt <= 0 && rule.action != ActionKind::Set) break;
                             host_.SetEventNumber(0);
                             const auto amount = AmountOf(compiled, rule, subject);
@@ -690,15 +748,22 @@ namespace ConditionEngine::Dials {
                             if (fire && Allowed(dial, i, subject, nullptr)) Apply(dial, i, subject, nullptr);
                             break;
                         }
-                        case TriggerKind::Every:
-                            if (everyDue[i] && Allowed(dial, i, subject, nullptr)) Apply(dial, i, subject, nullptr);
-                            break;
                         default: break;
                     }
                 }
                 if (auto it = dial.cells.find(key); it != dial.cells.end()) it->second.lastGameHours = gameHours;
             }
+
+            if (anyEveryDue) {
+                const std::vector<ActorKey> global{0};
+                for (ActorKey subject : def.scope == Scope::Global ? global : dial.tracked) {
+                    for (std::size_t i = 0; i < def.rules.size(); ++i) {
+                        if (everyDue[i] && Allowed(dial, i, subject, nullptr)) Apply(dial, i, subject, nullptr);
+                    }
+                }
+            }
         }
+        return newCycle;
     }
 
     void Engine::OnGameEvent(GameEvent event, const EventInfo& info) {

@@ -1,0 +1,10 @@
+{# ConditionEngine: hints for the action drill-down, which does not show world knowledge.
+   The text of each level that is true for this actor and has a "action" text (ConditionEngine editor, ce ui).
+   Nothing when no level holds. #}
+{% if render_mode == "action" %}
+{% set ce_text = default(condition_engine(actorUUID).hook_action, "") %}
+{% if ce_text != "" %}
+## Needs Right Now
+{{ ce_text }}
+{% endif %}
+{% endif %}

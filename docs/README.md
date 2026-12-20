@@ -3,6 +3,9 @@
 How-to guides for using ConditionEngine from another mod. The top-level [README](../README.md) is the reference
 overview; `include/ConditionEngine/ConditionEngineAPI.h` and `ConditionEngine.psc` are the full API.
 
+**New to dials?** Start with the tutorial [An NPC who holds a grudge](tutorial-grudge.md): it builds a SkyrimNet dial
+in the in-game editor, step by step, with screenshots.
+
 | Guide | What it covers |
 |---|---|
 | [Getting started](getting-started.md) | Loading `ConditionEngine.dll` from an SKSE plugin, checking the API version, conventions |

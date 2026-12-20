@@ -176,7 +176,7 @@ namespace ConditionEngine::Expression {
             const TypeInfo* info = nullptr;  // Call
         };
 
-        constexpr const char* kFunctions[] = {"min", "max", "clamp", "abs", "lerp", "piecewise", "steps"};
+        constexpr const char* kFunctions[] = {"min", "max", "clamp", "abs", "lerp", "piecewise", "steps", "orElse"};
 
         bool IsFunctionName(std::string_view name) {
             return std::any_of(std::begin(kFunctions), std::end(kFunctions), [&](const char* f) { return IEquals(name, f); });

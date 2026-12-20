@@ -10,6 +10,7 @@
 
 #include "Definition.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -141,9 +142,16 @@ namespace ConditionEngine::Dials {
         bool Eligible(const std::string& id, std::size_t rule, ActorKey actor);
 
         // ── Triggers ─────────────────────────────────────────────────────────
-        // `realDt` real seconds since the last tick (0 while paused), `gameHours` the game
+        // `realDt` real seconds since the last call (0 while paused), `gameHours` the game
         // clock, `loaded` the loaded actors worth considering (the player first).
-        void Tick(double realDt, double gameHours, const std::vector<ActorKey>& loaded);
+        //
+        // A cycle (one iTickMs) is split into slices (SetSlices): every dial and actor pair has a slice of its
+        // own and runs its while / when rules when a call reaches it, with the time since its own last run.
+        // `steps` is how many slices this call moves on: the game calls every frame with the slices the clock
+        // passed, so each frame does a few pairs instead of one frame doing them all. With one slice (the
+        // default) every call runs every pair. Timers ("every") fire for every tracked actor on the call they
+        // fall due. Returns true when the call began a new cycle (the game sends queued mod events then).
+        bool Tick(double realDt, double gameHours, const std::vector<ActorKey>& loaded, std::uint32_t steps = 1);
         void OnGameEvent(GameEvent event, const EventInfo& info);
         void OnModEvent(const std::string& name, const EventInfo& info);
         void OnKey(std::uint32_t scanCode, ActorKey crosshair);
@@ -163,11 +171,19 @@ namespace ConditionEngine::Dials {
         std::vector<LogEntry> RecentLog(std::size_t max = 50) const;
         double Now() const;
 
+        // Real seconds since each rule of the dial last ran, for any actor (nullopt: not since the game
+        // started). The editor shows it on each rule.
+        std::vector<std::optional<double>> RuleAges(const std::string& id) const;
+
         // The actors an actor dial currently runs rules for (tracked and loaded)
         std::vector<ActorKey> TrackedActors(const std::string& id) const;
 
         // How often the tracked set is re-checked (real seconds)
         void SetTrackInterval(double seconds) { trackInterval_ = seconds; }
+        // Slices per cycle (see Tick); 1 = every pair on every call
+        void SetSlices(int n) { slices_ = std::max(1, n); }
+        // NPCs run actor dials once every n cycles (the player and global dials every cycle); 1 = every cycle
+        void SetSpreadTicks(int n) { spreadTicks_ = std::max(1, n); }
         // Longest game-time gap a game-clock rule catches up on (sleep, wait, a long absence)
         void SetMaxCatchUpHours(double hours) { maxCatchUpHours_ = hours; }
 
@@ -201,6 +217,8 @@ namespace ConditionEngine::Dials {
             std::unordered_map<ActorKey, Cell> cells;  // global dials: key 0
             std::unordered_map<ActorKey, std::pair<bool, double>> trackCache;  // (tracked, checked at)
             std::vector<ActorKey> tracked;  // after the last tick
+            std::unordered_map<ActorKey, double> lastRun;  // real time each subject last ran its rules
+            std::size_t seed = 0;  // spreads this dial's NPC slots differently from other dials'
         };
 
         struct Pending {
@@ -252,6 +270,9 @@ namespace ConditionEngine::Dials {
         double gameHours_ = 0;  // the game clock at the last tick
         bool gameClockKnown_ = false;
         double trackInterval_ = 2.0;
+        int slices_ = 1;
+        int spreadTicks_ = 1;
+        std::uint64_t cursor_ = 0;  // slices run so far
         double maxCatchUpHours_ = 48.0;
         std::vector<ActorKey> loaded_;
     };

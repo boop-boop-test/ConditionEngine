@@ -3,6 +3,7 @@
 #include "Console.h"
 #include "Service.h"
 #include "Editor.h"
+#include "../SkyrimNet/Bridge.h"
 
 #include <format>
 #include <sstream>
@@ -18,6 +19,7 @@ namespace ConditionEngine::Dials::Console {
             "ce dials signal <event> [number]  fire the rules listening for an event\n"
             "ce dials log                      recent changes and what caused them\n"
             "ce dials skyrimnet [dial]         what get_dials() answers SkyrimNet for the selected actor\n"
+            "ce dials check <dial>             ask SkyrimNet what the selected actor gets: knowledge, actions\n"
             "ce dials reload                   read the dial sections of the preset files again\n"
             "ce ui [dial]                      open the editor";
 
@@ -112,6 +114,46 @@ namespace ConditionEngine::Dials::Console {
             } else {
                 Print("get_dials(" + ActorName(Selected()) + ") = " + dials.dump(2));
             }
+            return;
+        }
+        if (sub == "check") {
+            const auto id = NextWord(line);
+            const auto def = engine.Find(id.starts_with('$') ? id.substr(1) : id);
+            if (!def) {
+                Print("dials: no dial '" + id + "'");
+                return;
+            }
+            std::vector<std::string> knowledge, actions;
+            for (const auto& [name, text] : def->knowledge) knowledge.push_back(name);
+            for (const auto& r : def->rules) {
+                if (r.IsAiAction()) actions.push_back(r.AiActionName());
+            }
+            const auto who = Selected();
+            const auto whoName = ActorName(who);
+            Print("dials: asking SkyrimNet about " + whoName + "...");
+            ConditionEngine::SkyrimNet::Check({who}, knowledge, actions, [whoName, knowledge, actions](nlohmann::json j) {
+                std::string out = "SkyrimNet check, " + whoName + ":";
+                if (!j.value("available", false)) {
+                    out += " SkyrimNet is not available";
+                } else {
+                    const auto row = j["actors"].empty() ? nlohmann::json::object() : j["actors"][0];
+                    for (const auto& n : knowledge) {
+                        const bool has = j["knowledgeRegistered"].value(n, false);
+                        const auto k = row.contains("knowledge") ? row["knowledge"].value(n, nlohmann::json::object()) : nlohmann::json::object();
+                        out += std::format("\n  knowledge @{}: {}; condition {}; SkyrimNet gives it: {}", n,
+                                           has ? "registered" : "NOT registered", k.value("condition", false) ? "true" : "false",
+                                           k.value("skyrimnet", false) ? "yes" : "no");
+                    }
+                    for (const auto& n : actions) {
+                        const bool has = j["actionsRegistered"].value(n, false);
+                        const bool offered = row.contains("actions") && row["actions"].value(n, false);
+                        out += std::format("\n  action {}: {}; offered: {}", n, has ? "registered" : "NOT registered", offered ? "yes" : "no");
+                    }
+                    if (j.contains("error")) out += "\n  error: " + j["error"].get<std::string>();
+                }
+                Print(out);
+                SKSE::log::info("{}", out);
+            });
             return;
         }
         if (sub == "signal") {

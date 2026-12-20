@@ -22,6 +22,7 @@ namespace ConditionEngine::Dials::CE {
         DIALS_CE_FN(UnregisterOwner);
         DIALS_CE_FN(LookupNamed);
         DIALS_CE_FN(GetCatalog);
+        DIALS_CE_FN(SearchForms);
         DIALS_CE_FN(RegisterCategory);
         DIALS_CE_FN(RegisterSource);
         DIALS_CE_FN(RegisterValueType);

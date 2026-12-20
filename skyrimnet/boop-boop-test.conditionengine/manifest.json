@@ -1,0 +1,16 @@
+{
+  "id": "boop-boop-test.conditionengine",
+  "type": "bundle",
+  "title": "ConditionEngine",
+  "tagline": "Dials and conditions in the character bio: personality, speech, appearance, relationships.",
+  "description": "Puts the text of ConditionEngine levels into SkyrimNet's character bio while they are true for an NPC: personality, speech style, appearance (also seen by others), relationships, goals, physical state and action hints. Make the texts in the ConditionEngine editor (ce ui). Each file is one part; switch off any part here.",
+  "author": "boop-boop-test",
+  "tags": [
+    "conditions",
+    "dials",
+    "bio"
+  ],
+  "nsfw": false,
+  "version": "1.0.0",
+  "min_skyrimnet_version": "0.25.0"
+}

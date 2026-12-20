@@ -1,0 +1,36 @@
+{
+    // Vampire feeding, built into ConditionEngine.dll (docs/dials.md#vampire-feeding).
+    //
+    // Both dials hear the VampireFeed game event: the Papyrus event OnVampireFeed (vanilla feeding, Vampire Feed
+    // Proxy and the mods that feed through it, such as Devour) and Vampire Feed Proxy's NpcVampireFeed mod event.
+    // They are per actor, for actors with the Vampire keyword (the player too, while a vampire).
+    "dials": {
+        "vampire_feeding": {
+            "label": "Feeding (vampire)",
+            "description": "1 while this vampire feeds: for 10 seconds after a feed starts.",
+            "icon": "🧛",
+            "kind": "toggle",
+            "scope": "actor",
+            "track": "HasKeyword(Vampire)",
+            "persist": false,
+            "rules": [
+                {"label": "A feed started", "on": "VampireFeed", "set": 1, "for": 10}
+            ],
+            "conditions": {"VampireFeeding": "== 1"}
+        },
+        "vampire_fed": {
+            "label": "Fed (vampire)",
+            "description": "How recently this vampire fed: 1 right after feeding, falling to 0 over a game day (one vanilla vampire stage).",
+            "icon": "🩸",
+            "scope": "actor",
+            "track": "HasKeyword(Vampire)",
+            "range": [0, 1],
+            "precision": 0.01,
+            "rules": [
+                {"label": "Fed", "on": "VampireFeed", "set": 1},
+                {"label": "Fades over a game day", "while": true, "rate": "-1 / 24", "clock": "game"}
+            ],
+            "conditions": {"VampireJustFed": ">= 0.75"}
+        }
+    }
+}

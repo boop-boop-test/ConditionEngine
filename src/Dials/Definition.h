@@ -21,6 +21,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -32,6 +33,17 @@ namespace ConditionEngine::Dials {
 
     using ActorKey = std::uint32_t;     // an actor's form ID; 0 = no actor (a global dial)
     constexpr ActorKey kPlayer = 0x14;
+
+    // Where a level's text goes in SkyrimNet's character bio. Each hook is a prompt file that ConditionEngine ships
+    // (SKSE/Plugins/SkyrimNet/external/boop-boop-test.conditionengine) next to SkyrimNet's own section.
+    inline constexpr std::array<std::string_view, 7> kPromptHooks = {"personality", "speech",    "appearance", "relationships",
+                                                                     "goals",       "state",     "action"};
+    inline bool IsPromptHook(std::string_view hook) {
+        for (const auto h : kPromptHooks) {
+            if (h == hook) return true;
+        }
+        return false;
+    }
 
     enum class Kind { Number, Toggle, Choice };
     enum class Scope { Global, Actor };
@@ -52,9 +64,10 @@ namespace ConditionEngine::Dials {
 
     enum class GameEvent {
         Load, Hit, CombatStart, CombatEnd, Death, Kill, Equip, Unequip, SpellCast, MagicEffect, Activate,
-        ItemAdded, ItemRemoved, LocationChange, SleepStart, SleepStop, MenuOpen, MenuClose, Animation, SkillUp
+        ItemAdded, ItemRemoved, LocationChange, SleepStart, SleepStop, MenuOpen, MenuClose, Animation, SkillUp,
+        VampireFeed
     };
-    constexpr std::size_t kGameEventCount = static_cast<std::size_t>(GameEvent::SkillUp) + 1;
+    constexpr std::size_t kGameEventCount = static_cast<std::size_t>(GameEvent::VampireFeed) + 1;
 
     std::string_view GameEventName(GameEvent event);
     std::optional<GameEvent> ParseGameEvent(std::string_view name);
@@ -79,7 +92,7 @@ namespace ConditionEngine::Dials {
         std::string label;
         bool enabled = true;
 
-        // ── Trigger ──────────────────────────────────────────────────────────
+        // â”€â”€ Trigger â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         TriggerKind trigger = TriggerKind::Event;
         GameEvent game = GameEvent::Load;  // on
         std::string event;                 // event: mod event / signal name
@@ -88,7 +101,7 @@ namespace ConditionEngine::Dials {
         double every = 0.0;                // every: interval (seconds, or game hours with clock game)
         std::uint32_t key = 0;             // key: DirectInput scan code
 
-        // ── Filters (events) ─────────────────────────────────────────────────
+        // â”€â”€ Filters (events) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         std::string form;     // the event's form: weapon / spell / item / effect / activated object
         std::string keyword;  // the event's form has this keyword
         std::string text;     // mod event string, menu name, animation event, skill
@@ -98,7 +111,7 @@ namespace ConditionEngine::Dials {
 
         Role actor = Role::Auto;
 
-        // ── Action ───────────────────────────────────────────────────────────
+        // â”€â”€ Action â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         ActionKind action = ActionKind::Set;
         Amount value;            // set / add / multiply / rate / approach target / cycle step / send's number
         std::string send;        // send: the mod event's name
@@ -110,7 +123,7 @@ namespace ConditionEngine::Dials {
         double cooldown = 0;  // per actor, in the rule's clock
         double chance = 1.0;  // 0..1
 
-        // ── SkyrimNet ────────────────────────────────────────────────────────
+        // â”€â”€ SkyrimNet â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         // Triggers: "skyrimnet": "dialogue" is event "SkyrimNet:dialogue" (a SkyrimNet event
         // involving the actor); "aiAction": "CalmDown" is event "SkyrimNetAction:CalmDown" (an AI
         // action SkyrimNet offers the NPC, described by `description`, eligible where `if` holds).
@@ -160,6 +173,9 @@ namespace ConditionEngine::Dials {
         // SkyrimNet world knowledge per condition: text NPCs know while the condition is true for them
         // ("conditions": {"Manic": {"expr": "== 1", "knowledge": "You are in a manic phase..."}})
         std::map<std::string, std::string> knowledge;
+        // Text for SkyrimNet's character bio while the condition is true, per hook (kPromptHooks):
+        // "conditions": {"HoldsGrudge": {"expr": ">= 40", "skyrimnet": {"speech": "Gives the player short answers."}}}
+        std::map<std::string, std::map<std::string, std::string>> prompts;
 
         std::vector<Rule> rules;
 

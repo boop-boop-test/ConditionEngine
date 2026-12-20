@@ -2,6 +2,10 @@
 #include "Service.h"
 
 #include <atomic>
+#include <chrono>
+#include <charconv>
+#include <mutex>
+#include <vector>
 
 // Declared but not defined by CommonLib
 namespace RE {
@@ -37,6 +41,82 @@ namespace ConditionEngine::Dials::Events {
                     s.Publish();
                 });
             }
+        }
+
+        // ── Vampire feeding ─────────────────────────────────────────────────
+        // A feed reaches us twice at most: the Papyrus event OnVampireFeed (vanilla feeding sends it to the
+        // player; Vampire Feed Proxy's SendFeedEvent sends it to any feeder) and, for NPCs fed through the proxy,
+        // its NpcVampireFeed mod event. The same feeder and target within a few seconds is one feed.
+        constexpr auto kSameFeed = std::chrono::seconds(5);
+        struct RecentFeed {
+            ActorKey feeder = 0;
+            ActorKey target = 0;
+            std::chrono::steady_clock::time_point at;
+        };
+        std::mutex g_feedMutex;
+        std::vector<RecentFeed> g_recentFeeds;
+
+        void ReportFeed(ActorKey feeder, ActorKey target, double lethal) {
+            if (!feeder) return;
+            const auto now = std::chrono::steady_clock::now();
+            {
+                std::lock_guard lock(g_feedMutex);
+                std::erase_if(g_recentFeeds, [&](const RecentFeed& f) { return now - f.at > kSameFeed; });
+                for (const auto& f : g_recentFeeds) {
+                    if (f.feeder == feeder && (f.target == target || !f.target || !target)) return;
+                }
+                g_recentFeeds.push_back({feeder, target, now});
+            }
+            EventInfo info;
+            info.actor = feeder;
+            info.other = target;
+            info.number = lethal;
+            Post(GameEvent::VampireFeed, info);
+        }
+
+        // NpcVampireFeed's strArg: the target's form ID as Papyrus prints an int (decimal, may be negative for
+        // created references), or hex
+        ActorKey ParseFormId(std::string_view text) {
+            while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
+            int base = 10;
+            if (text.starts_with("0x") || text.starts_with("0X")) {
+                text.remove_prefix(2);
+                base = 16;
+            }
+            long long value = 0;
+            const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value, base);
+            if (ec != std::errc{} || end == text.data()) return 0;
+            const auto id = static_cast<RE::FormID>(static_cast<std::uint32_t>(value));
+            return KeyOf(RE::TESForm::LookupByID(id));
+        }
+
+        // IVirtualMachine::SendEvent, slot 0x24 (0x26 on VR, which has two more slots before it). The Papyrus VM
+        // implementation and its vtable are unchanged on 1.7 (CommonLibVR-ng-mit docs/1.7-changes.md).
+        using SendEventFn = void (*)(RE::BSScript::IVirtualMachine*, RE::VMHandle, const RE::BSFixedString&,
+                                     RE::BSScript::IFunctionArguments*);
+        SendEventFn g_sendEvent = nullptr;
+        const char* g_onVampireFeed = nullptr;  // the interned "OnVampireFeed": names compare by pointer
+
+        void OnSendEvent(RE::BSScript::IVirtualMachine* vm, RE::VMHandle handle, const RE::BSFixedString& name,
+                         RE::BSScript::IFunctionArguments* args) {
+            if (name.data() == g_onVampireFeed && g_onVampireFeed && Service::Get().InSession() &&
+                Service::Get().Uses(GameEvent::VampireFeed)) {
+                // Sent to the actor, then to each of its aliases and active effects: only the actor's own counts
+                auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
+                constexpr auto kCharacter = RE::FormType::ActorCharacter;
+                if (policy && policy->HandleIsType(kCharacter, handle)) {
+                    const ActorKey feeder = KeyOf(policy->GetObjectForHandle(kCharacter, handle));
+                    ActorKey target = 0;
+                    if (args) {
+                        RE::BSScrapArray<RE::BSScript::Variable> values;
+                        if ((*args)(values) && !values.empty()) {
+                            target = KeyOf(RE::BSScript::UnpackValue<RE::Actor*>(&values[0]));
+                        }
+                    }
+                    ReportFeed(feeder, target, 0.0);
+                }
+            }
+            g_sendEvent(vm, handle, name, args);
         }
 
         class Sink final : public RE::BSTEventSink<RE::TESHitEvent>,
@@ -198,6 +278,7 @@ namespace ConditionEngine::Dials::Events {
                     EventInfo info;
                     info.actor = kPlayer;
                     info.text = e->menuName.c_str();
+                    if (e->opening) Service::Get().NoteSeen(true, info.text);
                     Post(e->opening ? GameEvent::MenuOpen : GameEvent::MenuClose, info);
                 }
                 return Control::kContinue;
@@ -227,6 +308,7 @@ namespace ConditionEngine::Dials::Events {
 
             Control ProcessEvent(const SKSE::ModCallbackEvent* e, RE::BSTEventSource<SKSE::ModCallbackEvent>*) override {
                 auto& service = Service::Get();
+                if (e) service.NoteSeen(false, e->eventName.c_str());
                 if (!e || !service.InSession()) return Control::kContinue;
                 EventInfo info;
                 info.actor = KeyOf(e->sender);
@@ -235,6 +317,9 @@ namespace ConditionEngine::Dials::Events {
                 info.crosshair = g_crosshair.load();
                 info.fromDial = Service::SendingDial();  // a dial's own "send": that dial does not hear it
                 std::string name = e->eventName.c_str();
+                if (IEquals(name, "NpcVampireFeed") && service.Uses(GameEvent::VampireFeed)) {
+                    ReportFeed(info.actor, ParseFormId(info.text), info.number);
+                }
                 if (auto* tasks = SKSE::GetTaskInterface()) {
                     tasks->AddTask([name = std::move(name), info = std::move(info)]() {
                         auto& s = Service::Get();
@@ -292,6 +377,23 @@ namespace ConditionEngine::Dials::Events {
         if (auto* crosshair = SKSE::GetCrosshairRefEventSource()) crosshair->AddEventSink(sink);
         if (auto* input = RE::BSInputDeviceManager::GetSingleton()) input->AddEventSink(sink);
         SKSE::log::info("Dials: event sinks installed");
+    }
+
+    void InstallVampireFeedHook(RE::BSScript::IVirtualMachine* vm) {
+        if (!vm || g_sendEvent) return;
+        static const RE::BSFixedString kName("OnVampireFeed");  // keeps the interned string alive
+        g_onVampireFeed = kName.data();
+        const std::size_t slot = REL::Module::IsVR() ? 0x26 : 0x24;
+        auto** vtable = *reinterpret_cast<void***>(vm);
+        void* original = vtable[slot];
+        void* hook = reinterpret_cast<void*>(&OnSendEvent);
+        g_sendEvent = reinterpret_cast<SendEventFn>(original);
+        if (!REL::safe_write(reinterpret_cast<std::uintptr_t>(&vtable[slot]), &hook, sizeof(hook), &original, sizeof(original))) {
+            g_sendEvent = nullptr;
+            SKSE::log::warn("Dials: could not watch Papyrus events; the VampireFeed event sees NpcVampireFeed only");
+            return;
+        }
+        SKSE::log::info("Dials: watching OnVampireFeed (the VampireFeed event)");
     }
 
     void OnSessionStart() {

@@ -36,6 +36,7 @@ namespace ConditionEngine::Dials {
             {GameEvent::MenuClose, "MenuClose", "a menu closed (the player); text = the menu"},
             {GameEvent::Animation, "Animation", "an animation event on the player; text = its tag (JumpUp, weaponSwing, ...)"},
             {GameEvent::SkillUp, "SkillUp", "a player skill went up; text = the skill (OneHanded, Destruction, ...)"},
+            {GameEvent::VampireFeed, "VampireFeed", "a vampire fed: the feeder (the player or an NPC); other = the one fed on; number = 1 when lethal (when known)"},
         }};
 
         constexpr std::array<std::string_view, 9> kActionNames = {"set", "add", "multiply", "toggle", "reset",
@@ -594,8 +595,16 @@ namespace ConditionEngine::Dials {
         if (!conditions.empty()) {
             nlohmann::json c = nlohmann::json::object();
             for (const auto& [name, text] : conditions) {
-                if (auto k = knowledge.find(name); k != knowledge.end()) c[name] = {{"expr", text}, {"knowledge", k->second}};
-                else c[name] = text;
+                const auto k = knowledge.find(name);
+                const auto p = prompts.find(name);
+                if (k == knowledge.end() && p == prompts.end()) {
+                    c[name] = text;
+                    continue;
+                }
+                nlohmann::json e = {{"expr", text}};
+                if (k != knowledge.end()) e["knowledge"] = k->second;
+                if (p != prompts.end()) e["skyrimnet"] = p->second;
+                c[name] = std::move(e);
             }
             j["conditions"] = c;
         }
@@ -792,6 +801,23 @@ namespace ConditionEngine::Dials {
                             if (auto k = entry.find("knowledge"); k != entry.end()) {
                                 if (k->is_string() && !Trim(k->get<std::string>()).empty()) def.knowledge[bare] = Trim(k->get<std::string>());
                                 else errors.push_back(where + ": condition '" + name + "': \"knowledge\" must be text");
+                            }
+                            // "skyrimnet": {"speech": "...", "relationships": "..."}: text for SkyrimNet's character bio
+                            if (auto p = entry.find("skyrimnet"); p != entry.end()) {
+                                if (!p->is_object()) {
+                                    errors.push_back(where + ": condition '" + name + "': \"skyrimnet\" must be {\"speech\": \"text\", ...}");
+                                } else {
+                                    for (const auto& [hook, text] : p->items()) {
+                                        if (!IsPromptHook(hook)) {
+                                            errors.push_back(where + ": condition '" + name + "': \"skyrimnet\" has no part '" + hook +
+                                                             "' (personality, speech, appearance, relationships, goals, state, action)");
+                                        } else if (!text.is_string()) {
+                                            errors.push_back(where + ": condition '" + name + "': \"skyrimnet\"." + hook + " must be text");
+                                        } else if (!Trim(text.get<std::string>()).empty()) {
+                                            def.prompts[bare][hook] = Trim(text.get<std::string>());
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

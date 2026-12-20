@@ -169,7 +169,7 @@ set(CONDITION_ENGINE_SOURCES
 # with every copy of the DLL, bundled ones included. Editing a file re-runs configure.
 ###############################################################################
 set(CONDITIONENGINE_BUILTIN_PRESETS presets/ConditionEngine_People.json presets/ConditionEngine_Survival.json
-    presets/ConditionEngine_Weather.json)
+    presets/ConditionEngine_Vampire.json presets/ConditionEngine_Weather.json)
 set(CONDITIONENGINE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(_ce_preset_arrays "")
 set(_ce_preset_entries "")
@@ -303,6 +303,10 @@ if(PROJECT_IS_TOP_LEVEL)
     add_custom_command(TARGET condition-engine-lib POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/ui/editor"
                 "${DIST_DIR}/Magelight/ConditionEngine/views/editor")
+    # The SkyrimNet bundle (prompt files for the character bio), laid out as installed under Data
+    add_custom_command(TARGET condition-engine-lib POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/skyrimnet"
+                "${DIST_DIR}/SKSE/Plugins/SkyrimNet/external")
     add_custom_command(TARGET condition-engine-lib POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy
             $<TARGET_FILE:condition-engine-lib>

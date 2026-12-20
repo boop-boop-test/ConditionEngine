@@ -197,6 +197,7 @@ namespace ConditionEngine {
             {MathValue::Op::Div, "/"},       {MathValue::Op::Neg, "neg"},   {MathValue::Op::Min, "min"},
             {MathValue::Op::Max, "max"},     {MathValue::Op::Clamp, "clamp"}, {MathValue::Op::Abs, "abs"},
             {MathValue::Op::Lerp, "lerp"},   {MathValue::Op::Piecewise, "piecewise"}, {MathValue::Op::Steps, "steps"},
+            {MathValue::Op::OrElse, "orElse"},
         };
 
         // v = x, x0, y0, x1, y1, ...
@@ -253,6 +254,7 @@ namespace ConditionEngine {
             case Op::Lerp: return v[0] + (v[1] - v[0]) * v[2];
             case Op::Piecewise: return Piecewise(v, count);
             case Op::Steps: return static_cast<double>(std::count_if(v + 1, v + count, [&](double t) { return v[0] >= t; }));
+            case Op::OrElse: return v[0];  // folded only when both are constants: the first reads OK
         }
         return 0.0;
     }
@@ -300,6 +302,14 @@ namespace ConditionEngine {
 
     ValueResult MathValue::Read(const EvaluationContext& context) const {
         if (folded_) return ValueResult::Of(*folded_);
+        // orElse(x, fallback): x when it reads OK, else the fallback (read only then), so one missing source
+        // (a mod's setting that is not there) does not make the whole value unavailable
+        if (op_ == Op::OrElse) {
+            if (args_.size() != 2 || !args_[0] || !args_[1]) return ValueResult::Fail(ValueStatus::Error, "orElse takes 2 arguments");
+            auto first = args_[0]->ReadCounted(context);
+            if (first.Ok()) return first;
+            return args_[1]->ReadCounted(context);
+        }
         ValueResult result;
         // Arguments in a fixed buffer: only min / max with more than 8 arguments allocate
         std::array<double, 8> fixed{};

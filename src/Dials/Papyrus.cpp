@@ -4,6 +4,7 @@
 #include "Papyrus.h"
 #include "Service.h"
 #include "Editor.h"
+#include "Events.h"
 
 namespace ConditionEngine::Dials::Papyrus {
 
@@ -106,6 +107,7 @@ namespace ConditionEngine::Dials::Papyrus {
             vm->RegisterFunction("Describe", kScript, Describe);
             vm->RegisterFunction("OpenEditor", kScript, OpenEditor);
             vm->RegisterFunction("ReloadFiles", kScript, ReloadFiles);
+            Events::InstallVampireFeedHook(vm);
             return true;
         }
     }

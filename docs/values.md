@@ -2,12 +2,16 @@
 
 A value is a number read from the game: any numeric condition type without its comparison (`Level`,
 `ActorValue(Health, usePercentage=true)`, `Game(GetLevel)`), a named value (`$hunger`), a condition read as 1/0, or
-arithmetic over those (`clamp($hunger * (1 - $light), 0, 100)`, `min`, `max`, `abs`, `lerp`, `piecewise`, `steps`).
+arithmetic over those (`clamp($hunger * (1 - $light), 0, 100)`, `min`, `max`, `abs`, `lerp`, `piecewise`, `steps`, `orElse`).
 Conditions compare them directly: `$vampire_hunger > 80`.
 
 - `piecewise(x, x0, y0, x1, y1, ...)` is linear between the points and flat outside them; the x's run one way, rising
   or falling. It maps a mod's own scale onto yours: `piecewise(GlobalVariable(MyNeed), 0, 0, 160, 25, 340, 50, 1000, 100)`.
 - `steps(x, t1, t2, ...)` counts the thresholds x has reached: `steps($hunger, 25, 50, 75)` reads 0-3.
+- `orElse(x, fallback)` reads x, or the fallback when x is unavailable (a mod or its quest missing, a property not
+  found). Use it for another mod's settings, so one missing setting does not make the whole value unavailable:
+  `orElse(ScriptValue(MyModCore, PointsPerLevel, int, form="0x800|MyMod.esp"), 2)`. A named value's `fallback` only
+  sets the number of a value that is still unavailable; `orElse` gives a value that reads OK.
 
 Shared survival values (`$hunger`, `$fatigue`, `$cold`) are built in: see [Survival needs](survival.md). So are the
 weather values (`$weather_rain`, `$weather_storm`, `$weather_fog`, ..., `$season`): see [Weather](weather.md).

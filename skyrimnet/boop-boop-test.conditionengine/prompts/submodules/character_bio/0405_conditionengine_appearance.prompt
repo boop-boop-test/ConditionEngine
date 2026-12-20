@@ -1,0 +1,10 @@
+{# ConditionEngine: what others can see (soaked, bloody, flushed), after SkyrimNet's appearance; also when others talk to this actor.
+   The text of each level that is true for this actor and has a "appearance" text (ConditionEngine editor, ce ui).
+   Nothing when no level holds. #}
+{% if render_mode == "full" or render_mode == "thoughts" or render_mode == "transform" or render_mode == "dialogue_target" %}
+{% set ce_text = default(condition_engine(actorUUID).hook_appearance, "") %}
+{% if ce_text != "" %}
+### How {{ decnpc(actorUUID).name }} Looks Right Now
+{{ ce_text }}
+{% endif %}
+{% endif %}

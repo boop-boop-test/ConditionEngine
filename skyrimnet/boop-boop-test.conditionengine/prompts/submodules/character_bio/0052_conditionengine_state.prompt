@@ -1,0 +1,10 @@
+{# ConditionEngine: physical state (tired, out of breath, drunk), after SkyrimNet's physical activity; also when others talk to this actor.
+   The text of each level that is true for this actor and has a "state" text (ConditionEngine editor, ce ui).
+   Nothing when no level holds. #}
+{% if render_mode == "full" or render_mode == "thoughts" or render_mode == "transform" or render_mode == "dialogue_target" %}
+{% set ce_text = default(condition_engine(actorUUID).hook_state, "") %}
+{% if ce_text != "" %}
+### Body Right Now
+{{ ce_text }}
+{% endif %}
+{% endif %}
