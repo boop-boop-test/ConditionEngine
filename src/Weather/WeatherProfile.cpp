@@ -112,6 +112,59 @@ namespace ConditionEngine::Weather {
         why[i] = level[i] ? std::move(reason) : std::string{};
     }
 
+    Preset PresetOf(std::string_view name) {
+        using Levels = std::vector<std::pair<Kind, int>>;
+        struct Entry {
+            std::vector<std::string_view> names;
+            std::uint8_t flags;
+            Levels levels;
+        };
+        // The levels that Classify gives a plain vanilla weather of the kind
+        static const Entry kPresets[] = {
+            {{"clear", "pleasant"}, Record::kPleasant, {{Kind::Clear, 100}, {Kind::Wind, 10}}},
+            {{"cloudy"}, Record::kCloudy, {{Kind::Clouds, 50}, {Kind::Wind, 10}}},
+            {{"overcast"}, Record::kCloudy, {{Kind::Clouds, 75}, {Kind::Wind, 10}}},
+            {{"rainy", "rain", "precipitation"}, Record::kRainy,
+             {{Kind::Rain, 50}, {Kind::Precipitation, 50}, {Kind::Clouds, 75}, {Kind::Wind, 10}}},
+            {{"snowy", "snow"}, Record::kSnow,
+             {{Kind::Snow, 50}, {Kind::Precipitation, 50}, {Kind::Clouds, 75}, {Kind::Wind, 30}}},
+            {{"stormy", "storm"}, Record::kRainy,
+             {{Kind::Storm, 75}, {Kind::Rain, 75}, {Kind::Precipitation, 75}, {Kind::Clouds, 100}, {Kind::Wind, 50}}},
+            {{"thunderstorm", "thunder"}, Record::kRainy,
+             {{Kind::Thunder, 75}, {Kind::Storm, 75}, {Kind::Rain, 75}, {Kind::Precipitation, 75}, {Kind::Clouds, 100},
+              {Kind::Wind, 50}}},
+            {{"blizzard"}, Record::kSnow,
+             {{Kind::Blizzard, 75}, {Kind::Storm, 75}, {Kind::Snow, 75}, {Kind::Precipitation, 75}, {Kind::Clouds, 100},
+              {Kind::Wind, 70}}},
+            {{"foggy", "fog"}, Record::kCloudy, {{Kind::Fog, 50}, {Kind::Clouds, 75}, {Kind::Wind, 5}}},
+            {{"misty"}, Record::kCloudy, {{Kind::Fog, 25}, {Kind::Clouds, 50}, {Kind::Wind, 5}}},
+            {{"windy"}, Record::kCloudy, {{Kind::Wind, 50}, {Kind::Clouds, 50}}},
+            {{"ashfall", "ash"}, Record::kCloudy, {{Kind::Ash, 50}, {Kind::Clouds, 75}, {Kind::Wind, 20}}},
+            {{"sandstorm"}, Record::kCloudy,
+             {{Kind::Sand, 75}, {Kind::Storm, 75}, {Kind::Clouds, 100}, {Kind::Wind, 70}}},
+            {{"dusty"}, Record::kCloudy, {{Kind::Sand, 25}, {Kind::Clouds, 50}, {Kind::Wind, 30}}},
+            {{"aurora"}, Record::kPleasant, {{Kind::Aurora, 100}, {Kind::Clear, 100}, {Kind::Wind, 10}}},
+        };
+
+        Preset preset{std::string(name)};
+        const auto wanted = ToLower(name);
+        for (const auto& entry : kPresets) {
+            if (std::find(entry.names.begin(), entry.names.end(), wanted) == entry.names.end()) continue;
+            preset.flags = entry.flags;
+            for (const auto& [kind, level] : entry.levels) preset.profile.Set(kind, level, "assumed");
+            return preset;
+        }
+
+        Record record;
+        record.editorId = preset.name;
+        preset.profile = Classify(record);
+        preset.flags = preset.profile.Level(Kind::Snow)     ? Record::kSnow
+                       : preset.profile.Level(Kind::Rain)   ? Record::kRainy
+                       : preset.profile.Level(Kind::Clouds) ? Record::kCloudy
+                                                            : Record::kPleasant;
+        return preset;
+    }
+
     std::string Profile::Describe() const {
         std::string out;
         for (std::size_t i = 0; i < kKindCount; ++i) {

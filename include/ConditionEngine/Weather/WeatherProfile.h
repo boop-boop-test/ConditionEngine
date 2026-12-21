@@ -77,6 +77,16 @@ namespace ConditionEngine::Weather {
 
     Profile Classify(const Record& record);
 
+    // A typical weather of a kind, for evaluations that assume one (EvaluationContext::assumptions). The names are
+    // those that Weather(...) takes: Clear, Cloudy, Rainy, Snowy, Stormy, Thunderstorm, Blizzard, Foggy, Misty, Windy,
+    // Ashfall, Sandstorm, Aurora, Overcast. Any other name is read as a weather's editor ID.
+    struct Preset {
+        std::string name;
+        std::uint8_t flags = 0;  // Record::Flag
+        Profile profile;
+    };
+    Preset PresetOf(std::string_view name);
+
     // The lowercase words of an editor ID, split at case changes, digits and underscores, plus each
     // adjacent pair joined ("Dark"+"Sky" -> "darksky"). A word that follows "No" is dropped ("NoFog").
     std::vector<std::string> EditorIdWords(std::string_view editorId);

@@ -9,6 +9,10 @@ namespace ConditionEngine {
         bool IEquals(std::string_view a, std::string_view b) {
             return a.size() == b.size() && _strnicmp(a.data(), b.data(), a.size()) == 0;
         }
+
+        const Weather::Preset* AssumedWeather(const EvaluationContext& context) {
+            return context.assumptions && context.assumptions->weather ? &*context.assumptions->weather : nullptr;
+        }
     }
 
     // ============================================================================
@@ -43,29 +47,37 @@ namespace ConditionEngine {
     }
 
     bool WeatherCondition::Evaluate(const EvaluationContext& context) const {
+        const auto* assumed = AssumedWeather(context);
         auto currentWeather = context.GetCurrentWeather();
-        if (!currentWeather) return false;
+        if (!currentWeather && !assumed) return false;
 
         bool matches = false;
         if (weatherFormId != 0) {
-            matches = (currentWeather->GetFormID() == weatherFormId);
+            matches = currentWeather && currentWeather->GetFormID() == weatherFormId;
         } else if (!weatherName.empty()) {
             // The classification flags, as the game itself reads them
-            auto flags = currentWeather->data.flags;
+            using Flag = RE::TESWeather::WeatherDataFlag;
+            const auto classed = [&](Flag flag, std::uint8_t assumedFlag) {
+                return assumed ? (assumed->flags & assumedFlag) != 0 : currentWeather->data.flags.any(flag);
+            };
             if (weatherName == "Clear" || weatherName == "Pleasant")
-                matches = flags.any(RE::TESWeather::WeatherDataFlag::kPleasant);
+                matches = classed(Flag::kPleasant, Weather::Record::kPleasant);
             else if (weatherName == "Cloudy")
-                matches = flags.any(RE::TESWeather::WeatherDataFlag::kCloudy);
+                matches = classed(Flag::kCloudy, Weather::Record::kCloudy);
             else if (weatherName == "Rainy" || weatherName == "Rain")
-                matches = flags.any(RE::TESWeather::WeatherDataFlag::kRainy);
+                matches = classed(Flag::kRainy, Weather::Record::kRainy);
             else if (weatherName == "Snowy" || weatherName == "Snow")
-                matches = flags.any(RE::TESWeather::WeatherDataFlag::kSnow);
+                matches = classed(Flag::kSnow, Weather::Record::kSnow);
             else if (auto test = ProfileTest(weatherName)) {
-                auto profile = Weather::ProfileOf(currentWeather);
-                matches = profile && profile->Level(test->first) >= test->second;
+                if (assumed) {
+                    matches = assumed->profile.Level(test->first) >= test->second;
+                } else {
+                    auto profile = Weather::ProfileOf(currentWeather);
+                    matches = profile && profile->Level(test->first) >= test->second;
+                }
             } else {
                 // An editor ID, or a glob over editor IDs
-                matches = Weather::MatchesGlob(weatherName, Weather::EditorIdOf(currentWeather));
+                matches = Weather::MatchesGlob(weatherName, assumed ? assumed->name : Weather::EditorIdOf(currentWeather));
             }
         }
 
@@ -108,6 +120,7 @@ namespace ConditionEngine {
         : kind(kind), minLevel(minLevel), operation(op) {}
 
     ValueResult WeatherKindCondition::ReadValue(const EvaluationContext& context) const {
+        if (const auto* assumed = AssumedWeather(context)) return ValueResult::Of(assumed->profile.Level(kind));
         auto* weather = context.GetCurrentWeather();
         if (!weather) return ValueResult::Fail(ValueStatus::Unavailable, "no current weather");
         auto profile = Weather::ProfileOf(weather);

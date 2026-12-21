@@ -86,6 +86,9 @@ namespace ConditionEngine {
         // Main thread. Latest result for the call and actor; dispatches a refresh when due.
         ValueResult Read(const PapyrusCallCondition::Call& call, RE::Actor* actor);
 
+        // The latest result as it is: makes no call and changes nothing (evaluations with assumptions)
+        ValueResult Peek(const PapyrusCallCondition::Call& call, RE::Actor* actor);
+
         // Drops every result (game load); late results from before are ignored
         void ClearAll();
 

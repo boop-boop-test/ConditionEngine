@@ -73,6 +73,7 @@ void RunWeatherTests(void (*check)(bool ok, const std::string& what));  // Weath
 void RunGearTests(void (*check)(bool ok, const std::string& what));     // GearTests.cpp
 void RunDialsTests(void (*check)(bool ok, const std::string& what));    // DialsTests.cpp
 void RunPeopleTests(void (*check)(bool ok, const std::string& what));   // PeopleTests.cpp
+void RunAssumptionTests(void (*check)(bool ok, const std::string& what));  // AssumptionTests.cpp
 int RunBenchmark();                                                    // Benchmark.cpp
 
 int main(int argc, char** argv) {
@@ -334,6 +335,7 @@ int main(int argc, char** argv) {
     RunGearTests(&Check);
     RunPeopleTests(&Check);  // after the value tests, which load the built-in presets
     RunDialsTests(&Check);
+    RunAssumptionTests(&Check);
 
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

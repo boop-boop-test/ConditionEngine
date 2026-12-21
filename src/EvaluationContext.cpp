@@ -56,6 +56,35 @@ namespace ConditionEngine {
         }
     }
 
+    std::optional<bool> EvaluationContext::IsInInterior() const {
+        if (assumptions && assumptions->interior) return assumptions->interior;
+        const auto* cell = actor ? actor->GetParentCell() : nullptr;
+        if (!cell) return std::nullopt;
+        return cell->IsInteriorCell();
+    }
+
+    namespace {
+        bool IEquals(std::string_view a, std::string_view b) {
+            return a.size() == b.size() && _strnicmp(a.data(), b.data(), a.size()) == 0;
+        }
+    }
+
+    bool Assumptions::IsLocationType(std::string_view category) const {
+        const bool listed = locationTypes && std::ranges::any_of(*locationTypes, [&](const auto& type) { return IEquals(type, category); });
+        return listed || (IEquals(category, "Wilderness") && locationTypes && locationTypes->empty());
+    }
+
+    bool Assumptions::HasLocationKeyword(std::string_view keyword) const {
+        constexpr std::string_view kPrefix = "LocType";
+        if (keyword.size() <= kPrefix.size() || !IEquals(keyword.substr(0, kPrefix.size()), kPrefix)) return false;
+        auto category = keyword.substr(kPrefix.size());
+        // The keywords that LocationType puts under another name
+        if (IEquals(category, "LumberMill")) category = "Farm";
+        else if (IEquals(category, "PlayerHouse")) category = "PlayerHome";
+        else if (IEquals(category, "MilitaryCamp") || IEquals(category, "MilitaryFort") || IEquals(category, "Barracks")) category = "Military";
+        return IsLocationType(category);
+    }
+
     bool IsActorSleeping(RE::Actor* actor) {
         if (!actor) return false;
         auto* actorState = actor->AsActorState();

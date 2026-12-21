@@ -8,8 +8,33 @@
 // plain EvaluationContext.
 
 #include "ConditionEngine/Common.h"
+#include "ConditionEngine/Weather/WeatherProfile.h"
 
 namespace ConditionEngine {
+
+    // "What if": circumstances to assume instead of reading them from the game. A field that is not set is read as
+    // usual. The conditions that read engine functions, forms, scripts or another plugin keep reading the game.
+    // An evaluation with assumptions changes nothing: no Papyrus call is made and no last good value is kept.
+    struct Assumptions {
+        std::optional<bool> combat;
+        std::optional<bool> swimming;  // true also means in water, unless inWater says otherwise
+        std::optional<bool> inWater;
+        std::optional<bool> sleeping;
+        std::optional<bool> sneaking;
+        std::optional<bool> weaponDrawn;
+        std::optional<bool> mounted;
+        std::optional<bool> loveScene;
+        std::optional<bool> interior;
+        std::optional<float> hour;  // 0-24; the date stays the game's
+        std::optional<float> temperature;
+        std::optional<Weather::Preset> weather;                  // Weather::PresetOf(name)
+        std::optional<std::vector<std::string>> locationTypes;   // LocationType categories; empty = wilderness
+
+        // Whether the assumed place is of this LocationType category. Needs locationTypes.
+        bool IsLocationType(std::string_view category) const;
+        // The same for a location keyword (LocTypeInn). A keyword without a category is not on an assumed place.
+        bool HasLocationKeyword(std::string_view keyword) const;
+    };
 
     class EvaluationContext {
     public:
@@ -26,19 +51,63 @@ namespace ConditionEngine {
 
         RE::Actor* GetActor() const { return actor; }
         RE::BGSLocation* GetCurrentLocation() const { Snapshot(kLocation); return currentLocation; }
-        RE::TESWeather* GetCurrentWeather() const { Snapshot(kWeather); return currentWeather; }
-        float GetCurrentTime() const { Snapshot(kTime); return currentTime; }
+        // nullptr while a weather is assumed: no record stands for it
+        RE::TESWeather* GetCurrentWeather() const {
+            if (assumptions && assumptions->weather) return nullptr;
+            Snapshot(kWeather);
+            return currentWeather;
+        }
+        float GetCurrentTime() const {
+            if (assumptions && assumptions->hour) return *assumptions->hour;
+            Snapshot(kTime);
+            return currentTime;
+        }
         int GetCurrentDay() const { Snapshot(kTime); return currentDay; }
         int GetCurrentMonth() const { Snapshot(kTime); return currentMonth; }
-        float GetTemperature() const { Snapshot(kTemperature); return temperature; }
+        float GetTemperature() const {
+            if (assumptions && assumptions->temperature) return *assumptions->temperature;
+            Snapshot(kTemperature);
+            return temperature;
+        }
 
         // Poll-based actor state getters
-        bool IsSwimming() const { Snapshot(kActorState); return isSwimming; }
-        bool IsSleeping() const { Snapshot(kActorState); return isSleeping; }
-        bool IsMounted() const { Snapshot(kActorState); return isMounted; }
-        bool IsInWater() const { Snapshot(kActorState); return isInWater; }
-        bool IsInLoveScene() const { Snapshot(kLoveScene); return isInLoveScene; }
-        bool IsInCombat() const { Snapshot(kActorState); return isInCombat; }
+        bool IsSwimming() const {
+            if (assumptions && assumptions->swimming) return *assumptions->swimming;
+            if (assumptions && assumptions->inWater == false) return false;
+            Snapshot(kActorState);
+            return isSwimming;
+        }
+        bool IsSleeping() const {
+            if (assumptions && assumptions->sleeping) return *assumptions->sleeping;
+            Snapshot(kActorState);
+            return isSleeping;
+        }
+        bool IsMounted() const {
+            if (assumptions && assumptions->mounted) return *assumptions->mounted;
+            Snapshot(kActorState);
+            return isMounted;
+        }
+        bool IsInWater() const {
+            if (assumptions && assumptions->inWater) return *assumptions->inWater;
+            if (assumptions && assumptions->swimming == true) return true;
+            Snapshot(kActorState);
+            return isInWater;
+        }
+        bool IsInLoveScene() const {
+            if (assumptions && assumptions->loveScene) return *assumptions->loveScene;
+            Snapshot(kLoveScene);
+            return isInLoveScene;
+        }
+        bool IsInCombat() const {
+            if (assumptions && assumptions->combat) return *assumptions->combat;
+            Snapshot(kActorState);
+            return isInCombat;
+        }
+        // Whether the actor's cell is an interior; nullopt without an actor or cell
+        std::optional<bool> IsInInterior() const;
+
+        // Not owned; nullptr = everything is read from the game
+        const Assumptions* assumptions = nullptr;
 
         // Named-condition (Rule reference) memoization and cycle detection
         mutable std::unordered_map<std::string, bool> ruleMemo;

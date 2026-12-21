@@ -16,6 +16,10 @@ namespace ConditionEngine {
           dependencies_(dependencies), expectedState_(expectedState) {}
 
     bool ActorFlagCondition::Evaluate(const EvaluationContext& context) const {
+        if (const auto* assumed = context.assumptions) {
+            if (assumed->sneaking && type_ == "Sneaking") return *assumed->sneaking == expectedState_;
+            if (assumed->weaponDrawn && type_ == "WeaponDrawn") return *assumed->weaponDrawn == expectedState_;
+        }
         auto* actor = context.GetActor();
         if (!actor || !predicate_) return false;
         return predicate_(actor) == expectedState_;

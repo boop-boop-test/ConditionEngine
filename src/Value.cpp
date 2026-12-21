@@ -471,7 +471,8 @@ namespace ConditionEngine {
             } else {
                 result = ValueResult::Fail(ValueStatus::Unavailable, "no source provides " + def.name);
             }
-            if (def.graceSeconds > 0.0 && !disabled) {  // grace covers failed reads, not disabled actors
+            // (what an assumption gives must not be kept as the last good value)
+            if (def.graceSeconds > 0.0 && !disabled && !context.assumptions) {  // grace covers failed reads, not disabled actors
                 const auto slot = std::make_pair(key, def.global ? RE::FormID(0) : PushedValues::ActorKey(context.GetActor()));
                 std::lock_guard lock(g_lastGoodMutex);
                 if (result.Ok()) {

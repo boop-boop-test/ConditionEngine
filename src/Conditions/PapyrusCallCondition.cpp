@@ -166,6 +166,26 @@ namespace ConditionEngine {
         ++generation_;
     }
 
+    ValueResult PapyrusCalls::Peek(const PapyrusCallCondition::Call& call, RE::Actor* actor) {
+        if (call.passActor && !actor) return ValueResult::Fail(ValueStatus::Unavailable, "no actor");
+        std::string scratch;
+        std::lock_guard lock(mutex_);
+        const auto byCall = samples_.find(KeyOf(call, scratch));
+        if (byCall != samples_.end()) {
+            const auto it = byCall->second.find(call.passActor ? actor->GetFormID() : 0);
+            if (it != byCall->second.end()) {
+                const auto& sample = it->second;
+                if (sample.failed) return ValueResult::Fail(ValueStatus::Unavailable, sample.reason, sample.value.value_or(0.0));
+                if (sample.value) {
+                    auto result = ValueResult::Of(*sample.value);
+                    result.sampledAt = sample.sampledAt;
+                    return result;
+                }
+            }
+        }
+        return ValueResult::Fail(ValueStatus::Pending, call.script + "." + call.function + " has not been read yet");
+    }
+
     ValueResult PapyrusCalls::Read(const PapyrusCallCondition::Call& call, RE::Actor* actor) {
         if (call.passActor && !actor) return ValueResult::Fail(ValueStatus::Unavailable, "no actor");
         const RE::FormID actorId = actor ? actor->GetFormID() : kPlayerFormId;
@@ -269,6 +289,7 @@ namespace ConditionEngine {
         if (call_.script.empty() || call_.function.empty()) {
             return ValueResult::Fail(ValueStatus::Error, "PapyrusCall needs a script and a function");
         }
+        if (context.assumptions) return PapyrusCalls::Get().Peek(call_, context.GetActor());
         return PapyrusCalls::Get().Read(call_, context.GetActor());
     }
 

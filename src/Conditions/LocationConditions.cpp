@@ -12,16 +12,26 @@ namespace ConditionEngine {
         : locationType(type), customLocationName(customLocation) {}
 
     bool LocationCondition::Evaluate(const EvaluationContext& context) const {
+        if (context.assumptions && context.assumptions->locationTypes) {
+            const auto& assumed = *context.assumptions;
+            switch (locationType) {
+                case LocationType::Town: return assumed.IsLocationType("Town") || assumed.IsLocationType("City");
+                case LocationType::City: return assumed.IsLocationType("City");
+                case LocationType::Dungeon: return assumed.IsLocationType("Dungeon");
+                case LocationType::Wilderness: return assumed.IsLocationType("Wilderness");
+                default: break;
+            }
+        }
+
         auto currentLocation = context.GetCurrentLocation();
-        auto actor = context.GetActor();
         
         switch (locationType) {
             case LocationType::Any:
                 return true;
             case LocationType::Interior:
-                return actor && actor->GetParentCell() && actor->GetParentCell()->IsInteriorCell();
+                return context.IsInInterior() == true;
             case LocationType::Exterior:
-                return actor && actor->GetParentCell() && !actor->GetParentCell()->IsInteriorCell();
+                return context.IsInInterior() == false;
             case LocationType::Town:
                 return currentLocation && (HasLocationKeyword(currentLocation, "LocTypeTown") || 
                                           HasLocationKeyword(currentLocation, "LocTypeCity"));
@@ -105,14 +115,7 @@ namespace ConditionEngine {
         : expectInterior(shouldBeInterior) {}
 
     bool InteriorExteriorCondition::Evaluate(const EvaluationContext& context) const {
-        auto actor = context.GetActor();
-        if (!actor) return false;
-        
-        auto cell = actor->GetParentCell();
-        if (!cell) return false;
-        
-        bool isInterior = cell->IsInteriorCell();
-        return isInterior == expectInterior;
+        return context.IsInInterior() == expectInterior;
     }
 
     std::string InteriorExteriorCondition::GetDescription() const {
@@ -133,6 +136,29 @@ namespace ConditionEngine {
     // ============================================================================
     // LocationTypeCondition implementation
     // ============================================================================
+
+    namespace {
+        const char* CategoryName(LocationTypeCondition::LocationCategory category) {
+            using LocationCategory = LocationTypeCondition::LocationCategory;
+            switch (category) {
+                case LocationCategory::Town: return "Town";
+                case LocationCategory::City: return "City";
+                case LocationCategory::Dungeon: return "Dungeon";
+                case LocationCategory::Inn: return "Inn";
+                case LocationCategory::Store: return "Store";
+                case LocationCategory::Temple: return "Temple";
+                case LocationCategory::Guild: return "Guild";
+                case LocationCategory::Dwelling: return "Dwelling";
+                case LocationCategory::Farm: return "Farm";
+                case LocationCategory::Jail: return "Jail";
+                case LocationCategory::PlayerHome: return "PlayerHome";
+                case LocationCategory::Castle: return "Castle";
+                case LocationCategory::Military: return "Military";
+                case LocationCategory::Wilderness: return "Wilderness";
+            }
+            return "";
+        }
+    }
 
     LocationTypeCondition::LocationTypeCondition(LocationCategory cat)
         : category(cat) {}
@@ -173,6 +199,9 @@ namespace ConditionEngine {
     }
 
     bool LocationTypeCondition::Evaluate(const EvaluationContext& context) const {
+        if (context.assumptions && context.assumptions->locationTypes) {
+            return context.assumptions->IsLocationType(CategoryName(category));
+        }
         auto currentLocation = context.GetCurrentLocation();
         
         switch (category) {
@@ -236,22 +265,7 @@ namespace ConditionEngine {
     nlohmann::json LocationTypeCondition::ToJson() const {
         nlohmann::json json;
         json["type"] = "LocationType";
-        switch (category) {
-            case LocationCategory::Town:       json["category"] = "Town"; break;
-            case LocationCategory::City:       json["category"] = "City"; break;
-            case LocationCategory::Dungeon:    json["category"] = "Dungeon"; break;
-            case LocationCategory::Inn:        json["category"] = "Inn"; break;
-            case LocationCategory::Store:      json["category"] = "Store"; break;
-            case LocationCategory::Temple:     json["category"] = "Temple"; break;
-            case LocationCategory::Guild:      json["category"] = "Guild"; break;
-            case LocationCategory::Dwelling:   json["category"] = "Dwelling"; break;
-            case LocationCategory::Farm:       json["category"] = "Farm"; break;
-            case LocationCategory::Jail:       json["category"] = "Jail"; break;
-            case LocationCategory::PlayerHome: json["category"] = "PlayerHome"; break;
-            case LocationCategory::Castle:     json["category"] = "Castle"; break;
-            case LocationCategory::Military:   json["category"] = "Military"; break;
-            case LocationCategory::Wilderness: json["category"] = "Wilderness"; break;
-        }
+        json["category"] = CategoryName(category);
         return json;
     }
 
@@ -287,8 +301,14 @@ namespace ConditionEngine {
     }
 
     bool LocationKeywordCondition::Evaluate(const EvaluationContext& context) const {
+        if (keywords.empty()) return false;
+        if (context.assumptions && context.assumptions->locationTypes) {
+            const auto has = [&](const std::string& kw) { return context.assumptions->HasLocationKeyword(kw); };
+            return matchAny ? std::ranges::any_of(keywords, has) : std::ranges::all_of(keywords, has);
+        }
+
         auto currentLocation = context.GetCurrentLocation();
-        if (!currentLocation || keywords.empty()) return false;
+        if (!currentLocation) return false;
         
         if (matchAny) {
             for (const auto& kw : keywords) {
