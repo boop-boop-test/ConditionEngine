@@ -142,7 +142,12 @@ namespace ConditionEngine {
         try {
             result = factory(json);
         } catch (const std::exception& e) {
-            SKSE::log::warn("Condition::FromJson - Failed to parse '{}' condition: {}", type, e.what());
+            // A ${parameter} in a number or yes/no field cannot be read before it has a value; the caller reads it then
+            if (json.dump().find("${") != std::string::npos) {
+                SKSE::log::debug("Condition::FromJson - '{}' waits for its parameter: {}", type, e.what());
+            } else {
+                SKSE::log::warn("Condition::FromJson - Failed to parse '{}' condition: {}", type, e.what());
+            }
             return nullptr;
         }
         if (!result) return nullptr;
