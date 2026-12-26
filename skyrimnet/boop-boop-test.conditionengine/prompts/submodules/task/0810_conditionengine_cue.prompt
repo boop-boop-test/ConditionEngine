@@ -1,0 +1,6 @@
+{# ConditionEngine: the private cue of a dial rule with "tellAs": "say". Only this one reply has it.
+   It comes after task/0600_lines_to_answer, so that the NPC does not answer an older line instead (SkyrimNet 1.5.0). #}
+{% if default(ask, "") == "reply" and triggeringEvent and triggeringEvent.type == "conditionengine_say" %}
+## Say This Now
+Say something about this now, in your own words: {{ format_event(triggeringEvent, "verbose") }}
+{% endif %}

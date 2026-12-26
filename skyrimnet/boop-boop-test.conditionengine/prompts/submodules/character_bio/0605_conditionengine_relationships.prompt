@@ -4,7 +4,7 @@
 {% if render_mode == "full" or render_mode == "thoughts" or render_mode == "transform" %}
 {% set ce_text = default(condition_engine(actorUUID).hook_relationships, "") %}
 {% if ce_text != "" %}
-### Feelings Right Now
+## Feelings Right Now
 {{ ce_text }}
 {% endif %}
 {% endif %}

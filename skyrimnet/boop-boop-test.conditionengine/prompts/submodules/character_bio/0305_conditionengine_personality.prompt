@@ -4,7 +4,7 @@
 {% if (render_mode == "full" or render_mode == "thoughts" or render_mode == "transform") and not suppress_host_persona %}
 {% set ce_text = default(condition_engine(actorUUID).hook_personality, "") %}
 {% if ce_text != "" %}
-### Mood Right Now
+## Mood Right Now
 {{ ce_text }}
 {% endif %}
 {% endif %}

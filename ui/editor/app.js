@@ -1366,12 +1366,12 @@
       help = SKYRIMNET_HELP[r.skyrimnet] || 'SkyrimNet sends this event about an actor.';
     } else if (trig === 'aiAction') {
       const known = (lists.aiActions || []).map((a) => [a.name, a.name, a.description || '', 'Actions of your dials']);
-      const s = select2(known, r.aiAction, { cls: 'acc', placeholder: 'Name of the action', custom: 'A new action' });
+      const s = select2(known, r.aiAction, { cls: 'acc', placeholder: 'What the NPC does', custom: 'A new action' });
       s.addEventListener('change', () => { r.aiAction = String(s.value).trim(); changed(); refreshWords(); });
-      const d = input(r.description, 'wide', 'The AI reads this text. Example: Calm down after a manic period');
+      const d = input(r.description, 'wide', 'When the NPC does this. Example: Calms down after a manic period');
       d.addEventListener('input', () => { r.description = d.value; changed(); });
       tf.append(s, d);
-      help = 'SkyrimNet shows this action to an NPC that has the dial, when "Only for actors that" is true. When the AI selects the action, this rule runs.';
+      help = 'SkyrimNet shows this action to an NPC that has the dial, when "Only for actors that" is true. The NPC sees only the name, so use a name that says what the NPC does, for example CalmDown. SkyrimNet compares the text with the reply. If it agrees, this rule runs.';
     } else if (trig === 'key') {
       const keys = KEY_CHOICES.indexOf(r.key) < 0 && r.key ? [r.key].concat(KEY_CHOICES) : KEY_CHOICES;
       const s = select2(keys.map((k) => [k, k]), r.key, { cls: 'acc' });

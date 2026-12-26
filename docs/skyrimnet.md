@@ -168,8 +168,15 @@ its dashboard's world-knowledge page can test the condition for an NPC.
 it for an NPC who has the dial, wherever the rule's `if` holds and its cooldown has passed. Choosing it runs the
 rule. Actions defined after start-up (in the editor, a reload, or a late `Define`) are registered at once;
 SkyrimNet lists them without a restart (checked in game, SkyrimNet API 12). The actions carry no tags: SkyrimNet
-treats each tag as an eligibility gate. They are actions v1. SkyrimNet says that v1 action files still load with
-actions v2, and it makes the labels from the names. Not checked in game with actions v2.
+treats each tag as an eligibility gate.
+
+With actions v2 (API 22), the name and the description have different jobs:
+- **The name is all that the NPC sees.** The menu shows a label that SkyrimNet makes from it. Use a name that says what
+  the NPC does: `CalmDown`, `ForgivePlayer`.
+- **The description is read after the reply**, to check that the NPC did it. Say when it is true, and when it is not.
+- **The NPC must do it in the reply.** SkyrimNet 1.5.0 is strict here (it must be 60 % sure). A change of mood that nobody
+  can hear in the line can fail. For a looser check, use an action file with its own `minConfidence`
+  ([below](#change-a-dial-from-an-actions-v2-file)).
 
 ```json
 {"aiAction": "CalmDown", "description": "Take a breath and calm down after a manic spell, when someone helps you settle",
@@ -187,20 +194,20 @@ NPC: `"skyrimnet": {"part": "text"}` next to `"expr"`. In the editor: **+ Add to
 }
 ```
 
-| Part | Where in the bio | Shown when |
+| Part | Heading in the bio | Shown when |
 |---|---|---|
-| `personality` | after Personality & Psychology | the NPC speaks, thinks, writes the diary |
-| `speech` | after the Speech Profile (the last block of the system prompt) | the NPC speaks |
-| `appearance` | after Appearance | the NPC speaks, and when others talk to the NPC |
-| `relationships` | after Relationships | the NPC speaks, thinks, writes the diary |
-| `goals` | after Aspirations | the NPC speaks, thinks, writes the diary |
-| `state` | after Physical Activity | the NPC speaks, and when others talk to the NPC |
-| `action` | the action choice (its second step); with actions v2, after Physical Activity | SkyrimNet selects an action; with actions v2, the NPC speaks |
+| `personality` | Mood Right Now | the NPC speaks, thinks, writes the diary |
+| `speech` | Speaking Right Now | the NPC speaks |
+| `appearance` | How (name) Looks Right Now | the NPC speaks, and when others talk to the NPC |
+| `relationships` | Feelings Right Now | the NPC speaks, thinks, writes the diary |
+| `goals` | Wants Right Now | the NPC speaks, thinks, writes the diary |
+| `state` | Body Right Now | the NPC speaks, and when others talk to the NPC |
+| `action` | Needs Right Now | SkyrimNet selects an action; with actions v2, the NPC speaks |
 
 ConditionEngine ships these parts as a SkyrimNet bundle, `SKSE/Plugins/SkyrimNet/external/boop-boop-test.conditionengine`:
 one prompt file per part (`submodules/character_bio/0405_conditionengine_appearance.prompt`, ...). SkyrimNet builds
-each bio from every file in `submodules/character_bio/` in number order, so each part lands after its section. Each
-file reads one text from the decorator: `condition_engine(actorUUID).hook_appearance` is the lines (`- text`) of the
+each bio from every file in `submodules/character_bio/` in number order. When the NPC speaks, the parts print with the
+NPC's present state, after the event history and near the reply. Each file reads one text from the decorator: `condition_engine(actorUUID).hook_appearance` is the lines (`- text`) of the
 levels that are true for the actor, or `""`. A part with no true level prints nothing. Switch off a part, or the
 whole bundle, in SkyrimNet's dashboard.
 

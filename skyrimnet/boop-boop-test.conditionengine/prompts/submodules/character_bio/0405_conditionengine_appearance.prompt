@@ -4,7 +4,7 @@
 {% if render_mode == "full" or render_mode == "thoughts" or render_mode == "transform" or render_mode == "dialogue_target" %}
 {% set ce_text = default(condition_engine(actorUUID).hook_appearance, "") %}
 {% if ce_text != "" %}
-### How {{ decnpc(actorUUID).name }} Looks Right Now
+## How {{ decnpc(actorUUID).name }} Looks Right Now
 {{ ce_text }}
 {% endif %}
 {% endif %}

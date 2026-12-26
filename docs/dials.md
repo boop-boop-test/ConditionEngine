@@ -137,7 +137,7 @@ default), sender = the actor the rule acted on (the player for global dials fire
 | `tell` | Tell SkyrimNet this text when the rule fires. `{name}`, `{value}`, `{label}` are filled in |
 | `tellAs` | `memory` (default), `narration` that NPCs react to, or a private cue: `say` (the NPC says something now), `think` (the actor thinks something now). Cues need SkyrimNet API 20 |
 | `tellTo` | `nearby` (default), or `self`: only the actor knows it |
-| `description` | `aiAction` rules: what the AI reads to decide |
+| `description` | `aiAction` rules: when the NPC does it. SkyrimNet compares it with the reply; the NPC sees only the name ([skyrimnet.md](skyrimnet.md)) |
 | `label`, `enabled` | A name for the editor and the log; `false` switches the rule off |
 
 ### Game events

@@ -112,7 +112,8 @@ quarter after two game days.
 ### Rule 4: The NPC forgives the player
 
 - **WHEN**: *The AI selects an action* → type the name **ForgivePlayer**. In the box next to it, write when the NPC
-  does it: *Stop being angry with the player after a sincere apology*. The AI reads this text to decide.
+  does it: *Stop being angry with the player after a sincere apology*. The NPC sees only the name.
+  SkyrimNet compares this text with the reply.
 - **CHANGES**: *The NPC that the AI selected the action for*.
 - **DO**: *Set the value to* 0.
 - **ALSO**:
@@ -179,7 +180,7 @@ select the NPC and type `ce dials skyrimnet grudge`.
 |---|---|
 | The NPC is not angry | The value must be 40 or more. Select the NPC and type `ce dials skyrimnet grudge`. Make sure that *Which actors* includes the NPC. |
 | The NPC does not know about the anger | Click **Check now** under **In SkyrimNet**. The NPC must show **✓ yes** under *Knows @HoldsGrudge*. The SkyrimNet dashboard also has the entry, under World knowledge: `ConditionEngine: HoldsGrudge`. |
-| The AI never selects ForgivePlayer | SkyrimNet shows the action only while `@HoldsGrudge` is true for that NPC. Make the description clear: say when the NPC does it. |
+| The AI never selects ForgivePlayer | SkyrimNet shows the action only while `@HoldsGrudge` is true for that NPC. The NPC sees only the name of the action, so the name must say what the NPC does. The NPC must also forgive the player aloud, in the reply. |
 | The grudge goes away too fast | Rule 2 uses seconds. Set the unit to game days. |
 | Talk does not change the grudge | **CHANGES** of rule 3 must be *The NPC who hears the line*. If you use a microphone, select *The player speaks a line*. |
 

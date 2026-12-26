@@ -325,7 +325,7 @@ namespace ConditionEngine::Dials {
                 errors.push_back(where + ": \"tell\" does not work with \"while\" (it would tell every tick)");
             }
             if (r.IsAiAction() && r.description.empty()) {
-                errors.push_back(where + ": an aiAction needs a \"description\" (what the AI reads to decide)");
+                errors.push_back(where + ": an aiAction needs a \"description\" (when the NPC does it: SkyrimNet compares it with the reply)");
             }
             const bool eventFilters = !r.form.empty() || !r.keyword.empty() || !r.text.empty() || !r.other.empty() ||
                                       !r.otherIf.empty();
