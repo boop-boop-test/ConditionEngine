@@ -25,5 +25,6 @@
 #include "ConditionEngine/Conditions/ScriptValueConditions.h"
 #include "ConditionEngine/Conditions/TemperatureConditions.h"
 #include "ConditionEngine/Conditions/TimeConditions.h"
+#include "ConditionEngine/Conditions/UnbuiltCondition.h"
 #include "ConditionEngine/Conditions/WeatherConditions.h"
 #include "ConditionEngine/Conditions/WorldConditions.h"

@@ -277,6 +277,8 @@ namespace ConditionEngine {
                 if (item.is_string()) result.push_back(item.get<std::string>());
                 else if (!item.is_null()) result.push_back(item.dump());
             }
+        } else if (val.is_number()) {
+            result.push_back(val.dump());  // one number, written without a list
         } else if (val.is_string()) {
             std::istringstream ss(val.get<std::string>());
             std::string token;

@@ -315,6 +315,7 @@ namespace ConditionEngine {
         for (auto& [key, sampler] : samplers_) {
             sampler->dependencies = sampler->value->GetEventDependencies() | EventDependency::Value |
                                     EventDependency::Availability | sampler->extraDependencies;
+            sampler->readsActor = sampler->value->ReadsActor();
             sampler->keys = CollectValueKeys(sampler->value->ToJson());
         }
     }
@@ -334,6 +335,8 @@ namespace ConditionEngine {
                 const auto plain = keys ? static_cast<EventDependency>(static_cast<std::uint32_t>(events) &
                                                                        ~static_cast<std::uint32_t>(EventDependency::Value))
                                         : events;
+                // An extra dependency says that any rule may have changed: read the list again from the top
+                if (HasDependency(entry.extraDependencies, events)) return {2, events};
                 const bool touched = HasDependency(entry.list->ListenedDependencies(), plain) ||
                                      (keys && HasDependency(events, EventDependency::Value) && entry.list->ListensToKeys(*keys));
                 return {touched ? 1 : 0, events};
@@ -341,7 +344,7 @@ namespace ConditionEngine {
             keys);
         SampleValues([events, only, keys](const Sampler& sampler) {
             // Global values answer for every actor
-            return (only == kAnyActor || sampler.actorId == only || !sampler.value->ReadsActor()) &&
+            return (only == kAnyActor || sampler.actorId == only || !sampler.readsActor) &&
                    ChangeTouches(sampler.dependencies, sampler.keys, events, keys);
         });
     }
@@ -520,6 +523,7 @@ namespace ConditionEngine {
                 }
                 auto it = actorEvents.find(entry.actorId);
                 const auto changed = it != actorEvents.end() ? it->second : worldEvents;
+                if (HasDependency(entry.extraDependencies, changed)) return {2, changed};
                 return {HasDependency(entry.list->ListenedDependencies(), changed) ? 1 : 0, changed};
             },
             nullptr);
@@ -622,7 +626,8 @@ namespace ConditionEngine {
         if (!value) return 0;
 
         // Values that read no actor share one sample across actors
-        const RE::FormID actorId = value->ReadsActor() ? ActorKey(actor) : 0;
+        const bool readsActor = value->ReadsActor();
+        const RE::FormID actorId = readsActor ? ActorKey(actor) : 0;
         const std::string key = value->ToJson().dump() + "@" + std::to_string(actorId);
         auto interval = options.pollInterval.count() == 0 ? GetPollInterval() : options.pollInterval;
         if (interval != WatchOptions::kNever) interval = std::max<std::chrono::milliseconds>(interval, kFrame);
@@ -644,6 +649,7 @@ namespace ConditionEngine {
                 slot->value = std::move(value);
                 slot->key = key;
                 slot->actorId = actorId;
+                slot->readsActor = readsActor;
                 slot->dependencies = slot->value->GetEventDependencies() | EventDependency::Value |
                                      EventDependency::Availability;
                 slot->keys = CollectValueKeys(slot->value->ToJson());
@@ -930,7 +936,7 @@ namespace ConditionEngine {
 
             const int before = entry->evaluated ? entry->winner.load() : -3;
             const int after = mode == 2 ? entry->list->EvaluateAll(*context)
-                                        : entry->list->EvaluateChanged(*context, changed | entry->extraDependencies, keys);
+                                        : entry->list->EvaluateChanged(*context, changed, keys);
             if (mode == 2) entry->lastPolled = now;
             entry->evaluated = true;
             entry->winner.store(after, std::memory_order_release);

@@ -11,6 +11,8 @@ namespace ConditionEngine {
     class TemperatureCondition : public Condition {
     public:
         TemperatureCondition(float temp, ComparisonOperator op);
+        // {"temperatureRange": "Cold"}, or {"targetTemperature": 45, "operator": ">="}, or Temperature(30)
+        static std::unique_ptr<TemperatureCondition> Read(const nlohmann::json& json);
         
         bool Evaluate(const EvaluationContext& context) const override;
         ValueResult ReadValue(const EvaluationContext& context) const override;

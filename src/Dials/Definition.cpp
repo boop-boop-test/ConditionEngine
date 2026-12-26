@@ -333,6 +333,9 @@ namespace ConditionEngine::Dials {
                 warnings.push_back(where + ": form / keyword / text / other filters only apply to \"on\" and \"event\"");
             }
 
+            if (r.IsContinuous() && (j.contains("cooldown") || j.contains("chance"))) {
+                warnings.push_back(where + ": \"cooldown\" and \"chance\" do nothing with \"while\" (it runs all the time)");
+            }
             if (auto it = j.find("actor"); it != j.end()) {
                 const auto a = it->is_string() ? Lower(it->get<std::string>()) : std::string();
                 if (a == "auto" || a == "self" || a.empty()) r.actor = Role::Auto;
@@ -340,6 +343,10 @@ namespace ConditionEngine::Dials {
                 else if (a == "player") r.actor = Role::Player;
                 else if (a == "crosshair") r.actor = Role::Crosshair;
                 else errors.push_back(where + ": \"actor\" must be auto, other, player or crosshair");
+                if (r.actor != Role::Auto && (r.trigger == TriggerKind::When || r.trigger == TriggerKind::While ||
+                                              r.trigger == TriggerKind::Every)) {
+                    warnings.push_back(where + ": \"actor\" does nothing with when, while and every (each actor that has the dial)");
+                }
             }
 
             if (ReadNumber(j, "for", r.forDuration, errors, where)) {

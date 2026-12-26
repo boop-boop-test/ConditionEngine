@@ -8,6 +8,7 @@
 // plain EvaluationContext.
 
 #include "ConditionEngine/Common.h"
+#include "ConditionEngine/Condition.h"
 #include "ConditionEngine/Weather/WeatherProfile.h"
 
 namespace ConditionEngine {
@@ -110,7 +111,7 @@ namespace ConditionEngine {
         const Assumptions* assumptions = nullptr;
 
         // Named-condition (Rule reference) memoization and cycle detection
-        mutable std::unordered_map<std::string, bool> ruleMemo;
+        mutable std::unordered_map<std::string, TriResult> ruleMemo;
         mutable std::unordered_set<std::string> rulesInProgress;
 
         // Named-value ($name) cycle detection: definitions being read

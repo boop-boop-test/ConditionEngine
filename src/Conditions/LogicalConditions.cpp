@@ -43,7 +43,7 @@ namespace ConditionEngine {
                 }
                 continue;  // neutral: true in And, false in Or
             }
-            if (!seen.insert(children[i]->ToJsonComplete().dump()).second) continue;  // duplicate
+            if (!seen.insert(children[i]->ToJsonComplete().dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)).second) continue;  // duplicate
             order_.push_back(i);
         }
         if (order_.empty()) {
@@ -71,7 +71,8 @@ namespace ConditionEngine {
                 return false;
 
             case LogicalOperator::Not:
-                return !children[0]->EvaluateCounted(context);
+                // An undecided child must not read as false here, or its Not would be true
+                return children[0]->EvaluateTriCounted(context).state == TriState::False;
         }
         return false;
     }

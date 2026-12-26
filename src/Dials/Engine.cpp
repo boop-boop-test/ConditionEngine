@@ -251,7 +251,7 @@ namespace ConditionEngine::Dials {
         return it == dial.cells.end() ? dial.def.defaultValue : it->second.raw;
     }
 
-    void Engine::Write(Dial& dial, ActorKey key, double raw, const std::string& cause, bool discrete) {
+    void Engine::Write(Dial& dial, ActorKey key, double raw, const std::string& cause, bool discrete, bool arrived) {
         const auto& def = dial.def;
         raw = def.Clamp(raw);
         if (discrete && def.integer) raw = std::round(raw);
@@ -266,7 +266,7 @@ namespace ConditionEngine::Dials {
             if ((previous < t && exposed >= t) || (previous >= t && exposed < t)) crossed = true;
         }
         const bool bound = (exposed == def.min || exposed == def.max);
-        const bool publish = discrete || crossed || bound || std::fabs(exposed - previous) >= def.Precision() - 1e-9;
+        const bool publish = discrete || arrived || crossed || bound || std::fabs(exposed - previous) >= def.Precision() - 1e-9;
         if (!publish) return;
 
         const bool notify = discrete || crossed || bound;
@@ -730,8 +730,13 @@ namespace ConditionEngine::Dials {
                             } else if (rule.action == ActionKind::Approach) {
                                 const double k = 1.0 - std::pow(0.5, dt / rule.halfLife);
                                 double next = raw + (*amount - raw) * k;
-                                if (std::fabs(*amount - next) < (def.max - def.min) * 1e-6) next = *amount;
-                                Write(dial, key, next, cause, false);
+                                // Closer to a fixed target than half a step: it is there, so a level at the target is
+                                // reached. A target that moves ($cold) is followed smoothly to the end.
+                                const double target = def.Clamp(*amount);
+                                const double atOnce = (def.max - def.min) * 1e-6;
+                                const bool there = std::fabs(target - next) <
+                                                   (rule.value.constant ? std::max(atOnce, def.Precision() * 0.5) : atOnce);
+                                Write(dial, key, there ? target : next, cause, false, there);
                             } else {
                                 Write(dial, key, *amount, cause, true);
                             }

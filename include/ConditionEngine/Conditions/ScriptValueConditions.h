@@ -17,6 +17,7 @@ namespace ConditionEngine {
                            std::string form = {});
         
         bool Evaluate(const EvaluationContext& context) const override;
+        TriResult EvaluateTri(const EvaluationContext& context) const override;
         // Int, float or bool (0 / 1) property as a number
         ValueResult ReadValue(const EvaluationContext& context) const override;
         std::string GetDescription() const override;
@@ -24,6 +25,10 @@ namespace ConditionEngine {
         std::unique_ptr<Condition> Clone() const override;
         EventDependency GetEventDependencies() const override { return EventDependency::Script; }
         std::vector<std::string> Validate() const override;
+
+        // Compares a property by the type it really has, not the configured one: a whole number written as
+        // "float" still reads right. Undecided when the two cannot be compared.
+        static TriResult Compare(const RE::BSScript::Variable& variable, const std::string& target, ComparisonOperator op);
 
     private:
         // The property variable, or null with `error` set

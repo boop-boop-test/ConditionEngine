@@ -60,6 +60,7 @@ namespace ConditionEngine {
         std::vector<TriResult> states_;
         std::vector<bool> evaluated_;
         int winner_ = -1;
+        int blocked_ = -1;  // the undecided rule that ended the last scan: the rules below it are not read
         std::uint64_t evaluations_ = 0;
     };
 

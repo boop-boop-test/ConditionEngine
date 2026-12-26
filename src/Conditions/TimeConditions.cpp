@@ -20,10 +20,10 @@ namespace ConditionEngine {
         
         if (isRange) {
             if (startHour <= endHour) {
-                return currentTime >= startHour && currentTime <= endHour;
+                return currentTime >= startHour && currentTime < endHour;
             } else {
                 // Overnight range (e.g., 22:00 to 06:00)
-                return currentTime >= startHour || currentTime <= endHour;
+                return currentTime >= startHour || currentTime < endHour;
             }
         } else {
             switch (operation) {

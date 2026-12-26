@@ -29,20 +29,28 @@ namespace ConditionEngine {
 
         LocationTypeCondition::LocationCategory ParseLocationCategory(const json& j) {
             using Cat = LocationTypeCondition::LocationCategory;
-            if (!j.contains("category")) return Cat::Town;
-            const auto& v = j["category"];
-            if (v.is_number()) return static_cast<Cat>(v.get<int>());
-            if (!v.is_string()) return Cat::Town;
-
-            static const std::unordered_map<std::string, Cat> kNames = {
+            static constexpr std::pair<const char*, Cat> kNames[] = {
                 {"Town", Cat::Town},           {"City", Cat::City},         {"Dungeon", Cat::Dungeon},
                 {"Inn", Cat::Inn},             {"Store", Cat::Store},       {"Temple", Cat::Temple},
                 {"Guild", Cat::Guild},         {"Dwelling", Cat::Dwelling}, {"Wilderness", Cat::Wilderness},
                 {"Military", Cat::Military},   {"Farm", Cat::Farm},         {"Jail", Cat::Jail},
                 {"PlayerHome", Cat::PlayerHome}, {"Castle", Cat::Castle},
             };
-            auto it = kNames.find(v.get<std::string>());
-            return it != kNames.end() ? it->second : Cat::Town;
+            const auto it = j.find("category");
+            if (it == j.end() || it->is_null()) return Cat::Town;
+            if (it->is_number()) {
+                const auto wanted = static_cast<Cat>(it->get<int>());
+                for (const auto& [name, category] : kNames) {
+                    if (category == wanted) return category;
+                }
+            } else if (it->is_string()) {
+                const auto wanted = it->get<std::string>();
+                for (const auto& [name, category] : kNames) {
+                    if (_stricmp(name, wanted.c_str()) == 0) return category;
+                }
+            }
+            // Any other category would match a place that nobody asked for
+            throw std::invalid_argument("unknown location category " + it->dump());
         }
 
         // Value fields that may arrive as either a string or a number
@@ -96,7 +104,13 @@ namespace ConditionEngine {
                 std::vector<std::unique_ptr<Condition>> children;
                 if (j.contains("children") && j["children"].is_array()) {
                     for (const auto& childJson : j["children"]) {
-                        if (auto child = Condition::FromJson(childJson)) children.push_back(std::move(child));
+                        std::string why;
+                        if (auto child = Registry::Get().Create(childJson, &why)) {
+                            children.push_back(std::move(child));
+                        } else {
+                            // Without its place the group would match more than was written
+                            children.push_back(std::make_unique<UnbuiltCondition>(childJson, std::move(why)));
+                        }
                     }
                 }
                 return std::make_unique<LogicalCondition>(ParseLogicalOperator(j), std::move(children));
@@ -323,41 +337,27 @@ namespace ConditionEngine {
             .Icon("🌡️")
             .Describe("Temperature from the configured provider (ConditionEngine.ini [Temperature])")
             .Fields({Enum("temperatureRange", "Temperature Range",
-                          {{"Freezing", "Freezing", "< 0"},
-                           {"Cold", "Cold", "0-40"},
-                           {"Comfortable", "Comfortable", "40-70"},
-                           {"Warm", "Warm", "70-90"},
-                           {"Hot", "Hot", "> 90"}},
+                          {{"Freezing", "Freezing", "Below 0"},
+                           {"Cold", "Cold", "Below 40 (also freezing)"},
+                           {"Comfortable", "Comfortable", "55 or more (also warm and hot)"},
+                           {"Warm", "Warm", "70 or more (also hot)"},
+                           {"Hot", "Hot", "90 or more"}},
                           "Comfortable")
-                         .Describe("Preset range; overrides the exact temperature"),
+                         .Describe("A preset range, or a number: Temperature(30) is 30 or more. Overrides the exact temperature"),
                      Float("targetTemperature", "Exact Temperature")})
             .Positional({"temperatureRange"})
             .Compare("targetTemperature")
             .Value({})
-            .Factory([](const json& j) {
-                float temp = 0.0f;
-                auto op = ParseComparisonOperator(j);
-                if (j.contains("temperatureRange") && j["temperatureRange"].is_string()) {
-                    const auto range = j["temperatureRange"].get<std::string>();
-                    if (range == "Freezing") { temp = 0.0f; op = ComparisonOperator::LessThan; }
-                    else if (range == "Cold") { temp = 40.0f; op = ComparisonOperator::LessThan; }
-                    else if (range == "Comfortable") { temp = 55.0f; op = ComparisonOperator::GreaterEqual; }
-                    else if (range == "Warm") { temp = 70.0f; op = ComparisonOperator::GreaterEqual; }
-                    else if (range == "Hot") { temp = 90.0f; op = ComparisonOperator::GreaterEqual; }
-                } else {
-                    temp = j.value("temperature", j.value("targetTemperature", 0.0f));
-                }
-                return std::make_unique<TemperatureCondition>(temp, op);
-            })
+            .Factory([](const json& j) { return TemperatureCondition::Read(j); })
             .Register(r);
 
         // ── Actor ────────────────────────────────────────────────────────────
         TypeBuilder("Faction", "Faction", "actor")
             .Aliases({"FactionCondition"})
             .Icon("⚔️")
-            .Describe("Faction rank comparison (-1 = not in faction, 0 = member, 1+ = rank)")
+            .Describe("Faction rank comparison (-1 = not in faction, 0 = member, 1+ = rank). Write >= 0 for any member")
             .Fields({Form("factionId", "Faction", {"Faction"}).Required(),
-                     Comparison("operator", "Operator", "GreaterOrEqual"),
+                     Comparison("operator", "Operator", "Equal"),
                      Int("minRank", "Rank", 0).Range(-1, 127)})
             .Positional({"factionId", "minRank"})
             .Compare("minRank")
@@ -375,13 +375,14 @@ namespace ConditionEngine {
             .Describe("Actor value comparison, optionally as a percentage of the maximum")
             .Fields({Enum("actorValue", "Actor Value",
                           {{"Health", "Health"}, {"Magicka", "Magicka"}, {"Stamina", "Stamina"},
-                           {"CarryWeight", "Carry Weight"}, {"Level", "Level"}, {"Sneak", "Sneak Skill"}},
+                           {"CarryWeight", "Carry Weight"}, {"Sneak", "Sneak Skill"}},
                           "Health")
                          .Custom()
-                         .Describe("Any actor value name"),
-                     Comparison("operator", "Operator", "GreaterOrEqual"),
-                     Float("value", "Value", 50),
-                     Bool("usePercentage", "Use percentage (vs absolute value)", true)})
+                         .Describe("Any actor value name (the level is its own condition, Level)"),
+                     Comparison("operator", "Operator", "Equal"),
+                     Float("value", "Value", 0),
+                     Bool("usePercentage", "Use percentage (vs absolute value)", false)
+                         .Describe("0 to 100: the share of the maximum, with Fortify effects")})
             .Positional({"actorValue", "value"})
             .Compare("value")
             .Value({})
@@ -430,8 +431,15 @@ namespace ConditionEngine {
                           {{"any", "Any - at least one slot equipped"}, {"all", "All - every slot must be equipped"}},
                           "any")})
             .Factory([](const json& j) {
-                return std::make_unique<HasSlotsEquippedCondition>(ReadUIntList(j, "slots"),
-                                                                   j.value("matchMode", "any") == "all");
+                auto slots = ReadUIntList(j, "slots");
+                // An empty list matches everything: text that holds no slot number must not end there
+                if (slots.empty() && j.contains("slots") && j["slots"].is_string()) {
+                    const auto text = j["slots"].get<std::string>();
+                    if (!text.empty() && text.find("${") == std::string::npos) {
+                        throw std::invalid_argument("'" + text + "' has no biped slot numbers (30-61)");
+                    }
+                }
+                return std::make_unique<HasSlotsEquippedCondition>(std::move(slots), j.value("matchMode", "any") == "all");
             })
             .Register(r);
 
@@ -441,7 +449,7 @@ namespace ConditionEngine {
             .Icon("📜")
             .Describe("Quest's current stage comparison")
             .Fields({Form("questId", "Quest", {"Quest"}).Required(),
-                     Comparison("operator", "Operator", "GreaterOrEqual"),
+                     Comparison("operator", "Operator", "Equal"),
                      Int("stage", "Stage", 0).Range(0, 65535)})
             .Positional({"questId", "stage"})
             .Compare("stage")

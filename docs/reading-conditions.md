@@ -51,9 +51,23 @@ std::string ToText(CE_Handle h) {
 
 ### Missing mods
 
-A type whose plugin isn't installed still compiles, so saved conditions survive. When any part of an expression is
-unavailable or still pending, the whole expression evaluates to false, even under `!` and `||`, so a missing mod
-never turns into a match. `ConditionEngine_GetAvailability` says which part and why.
+A type whose plugin isn't installed still compiles, so saved conditions survive. When any part of an expression needs
+a mod, an integration or a named condition that is not there, the whole expression evaluates to false, even under `!`
+and `||`, so a missing mod never turns into a match. `ConditionEngine_GetAvailability` says which part and why.
+
+### Values that cannot be read now
+
+A number can be unreadable although every mod is there: a script that the actor doesn't have, a value that nobody
+pushed for this actor, a Papyrus call without an answer yet. Such a part is *undecided*, not false:
+
+- `!($hunger > 25)` is false for an actor without `$hunger`, the same as `$hunger > 25`. Not of "cannot tell" is never
+  true.
+- `Combat || $hunger > 25` is still true in combat, and `Combat && $hunger > 25` is false out of it: a part that settles
+  the group settles it.
+- To give a missing number a meaning, use `orElse`: `orElse($hunger, 0) > 25`.
+
+In a saved JSON tree, a part that cannot be built (an unknown type, a wrong field) keeps its place as an undecided part,
+and `ConditionEngine_Validate` reports it. In expression text it is an error.
 
 ## From Papyrus
 

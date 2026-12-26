@@ -1,5 +1,6 @@
 #include "ConditionEngine/Conditions/ScriptValueConditions.h"
 #include "ConditionEngine/Condition.h"
+#include "ConditionEngine/Conditions/CompareCondition.h"
 #include "ConditionEngine/EvaluationContext.h"
 #include "ConditionEngine/Forms.h"
 
@@ -81,42 +82,50 @@ namespace ConditionEngine {
         return ValueResult::Fail(ValueStatus::Error, scriptName + "." + variableName + " is not a number or bool");
     }
 
+    namespace {
+        // "12", "0.5", "true", "false"
+        std::optional<double> ReadTarget(const std::string& text) {
+            if (_stricmp(text.c_str(), "true") == 0) return 1.0;
+            if (_stricmp(text.c_str(), "false") == 0) return 0.0;
+            try {
+                std::size_t end = 0;
+                const double value = std::stod(text, &end);
+                if (text.find_first_not_of(" \t", end) == std::string::npos) return value;
+            } catch (...) {
+            }
+            return std::nullopt;
+        }
+    }
+
+    TriResult ScriptValueCondition::Compare(const RE::BSScript::Variable& variable, const std::string& target,
+                                            ComparisonOperator op) {
+        if (variable.IsString()) {
+            const std::string text(variable.GetString());
+            const bool same = _stricmp(text.c_str(), target.c_str()) == 0;  // Papyrus ignores case
+            if (op == ComparisonOperator::Equal) return TriResult::Of(same);
+            if (op == ComparisonOperator::NotEqual) return TriResult::Of(!same);
+            return TriResult::Unavailable("a text property can only be compared with == and !=");
+        }
+        double current = 0.0;
+        if (variable.IsInt()) current = variable.GetSInt();
+        else if (variable.IsFloat()) current = variable.GetFloat();
+        else if (variable.IsBool()) current = variable.GetBool() ? 1.0 : 0.0;
+        else return TriResult::Unavailable("the property is not a number, a bool or a text");
+        const auto wanted = ReadTarget(target);
+        if (!wanted) return TriResult::Unavailable("'" + target + "' is not a number, and the property is one");
+        return TriResult::Of(CompareValues(current, op, *wanted));
+    }
+
     bool ScriptValueCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult ScriptValueCondition::EvaluateTri(const EvaluationContext& context) const {
         RE::BSTSmartPointer<RE::BSScript::Object> scriptObject;
         std::string error;
         const auto* variable = FindProperty(context, scriptObject, error);
-        if (!variable) return false;
-
-        // Compare based on value type
-        if (valueType == "int") {
-            int current = static_cast<int>(variable->GetSInt());
-            int target = 0;
-            try { target = std::stoi(targetValue); } catch (...) { return false; }
-            return CompareInt(current, target, operation);
-        }
-        else if (valueType == "float") {
-            float current = variable->GetFloat();
-            float target = 0.0f;
-            try { target = std::stof(targetValue); } catch (...) { return false; }
-            return CompareFloat(current, target, operation);
-        }
-        else if (valueType == "bool") {
-            bool current = variable->GetBool();
-            bool target = (targetValue == "true" || targetValue == "1" || targetValue == "True");
-            // For bool, Equal means same value, NotEqual means different
-            if (operation == ComparisonOperator::Equal) return current == target;
-            if (operation == ComparisonOperator::NotEqual) return current != target;
-            return false;
-        }
-        else if (valueType == "string") {
-            RE::BSFixedString current = variable->GetString();
-            if (operation == ComparisonOperator::Equal) return current == RE::BSFixedString(targetValue);
-            if (operation == ComparisonOperator::NotEqual) return current != RE::BSFixedString(targetValue);
-            return false;
-        }
-
-        SKSE::log::warn("ScriptValueCondition: Unknown value type '{}'", valueType);
-        return false;
+        if (!variable) return TriResult::Unavailable(error);
+        return Compare(*variable, targetValue, operation);
     }
 
     std::string ScriptValueCondition::GetDescription() const {

@@ -148,7 +148,7 @@
         },
         "WeatherWindy": {
             "expr": "WeatherKind(Wind) >= 40", "label": "Weather: windy",
-            "description": "Wind at least 40%. Vanilla storms and snow reach this; blizzards are around 70.",
+            "description": "Wind at least 40%. Vanilla storms reach this, plain snow often does not; blizzards are around 70.",
             "category": "weather", "tags": ["weather", "wind"]
         },
         "WeatherGale": {

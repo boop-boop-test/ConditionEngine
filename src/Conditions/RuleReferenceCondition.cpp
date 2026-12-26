@@ -6,6 +6,11 @@
 
 namespace ConditionEngine {
 
+    namespace {
+        // Rules whose dependencies are being collected: @A -> @B -> @A must end
+        thread_local std::unordered_set<std::string> t_collecting;
+    }
+
     RuleReferenceCondition::RuleReferenceCondition(const std::string& name, bool inv, const std::string& uuid)
         : ruleName(name), ruleUUID(uuid), inverted(inv) {}
 
@@ -44,45 +49,37 @@ namespace ConditionEngine {
     }
 
     bool RuleReferenceCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult RuleReferenceCondition::EvaluateTri(const EvaluationContext& context) const {
         const std::string& key = GetKey();
+        const auto answer = [this](const TriResult& r) {
+            return r.Decided() && inverted ? TriResult::Of(r.state == TriState::False) : r;
+        };
 
         // Memoized result from earlier in this evaluation
-        auto memoIt = context.ruleMemo.find(key);
-        if (memoIt != context.ruleMemo.end()) {
-            return inverted ? !memoIt->second : memoIt->second;
-        }
+        if (auto memoIt = context.ruleMemo.find(key); memoIt != context.ruleMemo.end()) return answer(memoIt->second);
 
         if (context.rulesInProgress.count(key)) {
-            SKSE::log::warn("Circular rule reference detected: '{}' (key: {}) - returning false", ruleName, key);
-            return false;
+            SKSE::log::warn("Circular rule reference detected: '{}' (key: {}) - it cannot be read", ruleName, key);
+            return TriResult::Unavailable("circular rule reference: " + key);
         }
 
         auto named = Resolve();
         if (!named) {
             SKSE::log::error("Rule not found for evaluation: '{}' (key: {})", ruleName, key);
-            return false;
+            return TriResult::Unavailable("no rule or named condition '" + key + "'");
         }
 
         context.rulesInProgress.insert(key);
-        bool result = named->EvaluateCounted(context);
+        const auto result = named->EvaluateTriCounted(context);
         context.rulesInProgress.erase(key);
         context.ruleMemo[key] = result;
 
-        CE_TRACE(info, "Rule reference '{}' evaluated to {}", ruleName.empty() ? key : ruleName, result);
-        return inverted ? !result : result;
-    }
-
-    TriResult RuleReferenceCondition::EvaluateTri(const EvaluationContext& context) const {
-        const std::string& key = GetKey();
-        if (context.rulesInProgress.count(key)) return TriResult::Of(false);
-        auto named = Resolve();
-        if (!named) return TriResult::Of(false);
-
-        context.rulesInProgress.insert(key);
-        auto r = named->EvaluateTriCounted(context);
-        context.rulesInProgress.erase(key);
-        if (!r.Decided() || !inverted) return r;
-        return TriResult::Of(r.state == TriState::False);
+        CE_TRACE(info, "Rule reference '{}' evaluated to {}", ruleName.empty() ? key : ruleName,
+                 result.Decided() ? (result.state == TriState::True ? "true" : "false") : "undecided");
+        return answer(result);
     }
 
     std::string RuleReferenceCondition::GetDescription() const {
@@ -115,9 +112,13 @@ namespace ConditionEngine {
     }
 
     EventDependency RuleReferenceCondition::GetEventDependencies() const {
-        auto named = Registry::Get().FindNamed(GetKey());
-        if (named) {
-            return named->GetEffectiveEventDependencies();
+        if (auto named = Resolve()) {
+            const auto [entry, entered] = t_collecting.insert(GetKey());
+            if (!entered) return EventDependency::None;  // a loop: the outer reference has the rest
+            const auto key = *entry;
+            const auto deps = named->GetEffectiveEventDependencies();
+            t_collecting.erase(key);
+            return deps;
         }
         // If rule not found, assume all dependencies to be safe
         return EventDependency::Time | EventDependency::Location | EventDependency::Weather |

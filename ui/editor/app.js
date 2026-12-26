@@ -159,7 +159,7 @@
     Kill: ['NPC', 'Race'], Death: ['NPC', 'Race'], VampireFeed: ['NPC', 'Race']
   };
   const SKILLS = ['OneHanded', 'TwoHanded', 'Marksman', 'Block', 'Smithing', 'HeavyArmor', 'LightArmor', 'Pickpocket', 'Lockpicking',
-    'Sneak', 'Alchemy', 'Speech', 'Alteration', 'Conjuration', 'Destruction', 'Illusion', 'Restoration', 'Enchanting'];
+    'Sneak', 'Alchemy', 'Speechcraft', 'Alteration', 'Conjuration', 'Destruction', 'Illusion', 'Restoration', 'Enchanting'];
   const MENUS = ['InventoryMenu', 'MagicMenu', 'MapMenu', 'StatsMenu', 'Journal Menu', 'Dialogue Menu', 'BarterMenu', 'GiftMenu',
     'ContainerMenu', 'Crafting Menu', 'Lockpicking Menu', 'Sleep/Wait Menu', 'Book Menu', 'FavoritesMenu', 'TweenMenu', 'Console'];
   const ANIMATIONS = ['weaponSwing', 'weaponLeftSwing', 'bowDraw', 'BowRelease', 'arrowRelease', 'JumpUp', 'JumpDown', 'FootLeft',
@@ -1388,7 +1388,8 @@
       }).el);
     }
     // CHANGES: whose value the rule changes. Shown for each rule, because the default differs per trigger.
-    if ((draft.scope || 'global') === 'actor' || r.actor) {
+    // When, while and every always run for each actor that has the dial.
+    if (((draft.scope || 'global') === 'actor' || r.actor) && ['when', 'while', 'every'].indexOf(trig) < 0) {
       const roles = rolesOf(r);
       const choices = [['auto', cap(roles[0]), 'The default for this trigger']];
       if (roles[1]) choices.push(['other', cap(roles[1]), 'The other actor of the event']);
@@ -1411,7 +1412,8 @@
       const a = actionOf(r);
       const allowed = t === 'while' ? CONTINUOUS : DISCRETE;
       if (allowed.indexOf(a) < 0) { delete r[a]; delete r.halfLife; delete r.sendNumber; delete r.sendText; r[allowed[0]] = 1; }
-      if (t === 'while') { delete r.for; delete r.tell; delete r.tellAs; delete r.tellTo; }
+      if (t === 'when' || t === 'while' || t === 'every') delete r.actor;
+      if (t === 'while') { delete r.cooldown; delete r.chance; delete r.for; delete r.tell; delete r.tellAs; delete r.tellTo; }
       if (t !== 'on' && t !== 'event' && t !== 'skyrimnet') { delete r.form; delete r.keyword; delete r.text; delete r.other; delete r.otherIf; }
       rerender();
     });
@@ -1488,8 +1490,8 @@
     const OPTIONS = [
       ['if', 'Only for actors that', 'The rule runs only for the actors that agree with conditions.', true],
       ['for', 'Undo after a time', 'The change goes back after some seconds or game hours.', trig !== 'while' && act !== 'send'],
-      ['cooldown', 'Do not run again for a time', 'A wait after the rule runs.', true],
-      ['chance', 'Chance', 'The rule runs only some of the times.', true],
+      ['cooldown', 'Do not run again for a time', 'A wait after the rule runs.', trig !== 'while'],
+      ['chance', 'Chance', 'The rule runs only some of the times.', trig !== 'while'],
       ['tell', 'Tell SkyrimNet', 'NPCs get a memory or an event, or the NPC says or thinks something at once.', trig !== 'while'],
       ['form', 'The form is', 'An item, a spell or an NPC from your game.', isEvent],
       ['keyword', 'The form has the keyword', 'A keyword from your game.', isEvent],

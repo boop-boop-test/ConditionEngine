@@ -1,6 +1,7 @@
 /// @file Api.cpp
 /// @brief extern "C" API exported by ConditionEngine.dll (see ConditionEngineAPI.h).
 
+#include "ApiInternal.h"
 #include "ConditionEngine/ConditionEngineAPI.h"
 #include "ConditionEngine/AllConditions.h"
 #include "ConditionEngine/Availability.h"
@@ -292,6 +293,31 @@ namespace {
                                  reason.empty() ? std::string("reported by the type's plugin") : std::move(reason));
     }
 }
+
+namespace ConditionEngine::ApiInternal {
+
+    namespace {
+        Decision DecideCondition(const Condition& condition, RE::Actor* actor) {
+            if (const auto status = condition.CheckAvailability(); !status.Ready()) {
+                return {status.state == AvailabilityState::Pending ? TriResult::Pending(status.reason)
+                                                                   : TriResult::Unavailable(status.reason), true};
+            }
+            EvaluationContext context(ActorOrPlayer(actor));
+            return {condition.EvaluateTriCounted(context), false};
+        }
+    }
+
+    std::optional<Decision> Decide(CE_Handle handle, RE::Actor* actor) {
+        const auto condition = Lookup(handle);
+        return condition ? std::optional(DecideCondition(*condition, actor)) : std::nullopt;
+    }
+
+    std::optional<Decision> DecideNamed(const std::string& name, RE::Actor* actor) {
+        const auto condition = Registry::Get().FindNamed(name);
+        return condition ? std::optional(DecideCondition(*condition, actor)) : std::nullopt;
+    }
+
+} // namespace ConditionEngine::ApiInternal
 
 extern "C" {
 

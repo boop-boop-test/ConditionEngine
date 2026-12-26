@@ -107,6 +107,11 @@ namespace ConditionEngine {
         static TriResult Of(bool value) { return {value ? TriState::True : TriState::False, {}}; }
         static TriResult Pending(std::string why) { return {TriState::Pending, std::move(why)}; }
         static TriResult Unavailable(std::string why) { return {TriState::Unavailable, std::move(why)}; }
+        // `whenRead` when the number was read, else undecided for the reason it could not be
+        static TriResult From(const ValueResult& number, bool whenRead) {
+            if (number.Ok()) return Of(whenRead);
+            return number.status == ValueStatus::Pending ? Pending(number.reason) : Unavailable(number.reason);
+        }
         bool Decided() const { return state == TriState::True || state == TriState::False; }
     };
 
@@ -124,6 +129,8 @@ namespace ConditionEngine {
         }
         virtual ~Condition();
 
+        // True only when the condition surely holds: false covers "false" and "cannot tell"
+        // (EvaluateTri tells them apart). Not of "cannot tell" is false, not true.
         virtual bool Evaluate(const EvaluationContext& context) const = 0;
         // Use this at rule boundaries: an unavailable child suspends the entire expression, including NOT/OR.
         bool EvaluateAvailable(const EvaluationContext& context) const;

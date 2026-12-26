@@ -205,6 +205,7 @@ namespace ConditionEngine {
         struct Sampler {
             std::shared_ptr<const Value> value;
             std::string key;              // definition JSON + actor
+            bool readsActor = true;       // false = one answer for every actor
             RE::FormID actorId = 0;       // 0 = player (global values always use 0)
             EventDependency dependencies = EventDependency::None;
             EventDependency extraDependencies = EventDependency::None;  // union of its watches' extras

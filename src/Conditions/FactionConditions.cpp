@@ -104,6 +104,11 @@ namespace ConditionEngine {
         return result;
     }
 
+    TriResult FactionCondition::EvaluateTri(const EvaluationContext& context) const {
+        const auto current = ReadValue(context);
+        return TriResult::From(current, CompareIntLocal(static_cast<int>(current.value), rank, operation));
+    }
+
     std::string FactionCondition::GetDescription() const {
         std::string desc = "Faction: " + factionName;
         desc += " (rank " + ComparisonOpToSymbol(operation) + " " + std::to_string(rank) + ")";

@@ -53,6 +53,48 @@ namespace ConditionEngine {
         std::mutex g_lastGoodMutex;
         std::map<std::pair<std::string, RE::FormID>, LastGood> g_lastGood;
 
+        // The condition reads something of the actor. Some of these change without an event (IsPlayer, HasKeyword,
+        // Sex, Race), so the dependencies alone do not tell.
+        bool TreeReadsActor(const json& node, std::unordered_set<std::string>& seen, int depth) {
+            if (depth > 64) return true;
+            if (node.is_array()) {
+                return std::ranges::any_of(node, [&](const json& item) { return TreeReadsActor(item, seen, depth + 1); });
+            }
+            if (!node.is_object()) return false;
+            auto& registry = Registry::Get();
+            if (node.contains("type") && node["type"].is_string()) {
+                const auto type = node["type"].get<std::string>();
+                if (IEquals(type, "NamedValue")) {
+                    const auto name = node.contains("name") && node["name"].is_string() ? node["name"].get<std::string>() : "";
+                    return name.empty() || NamedValueRef(name).ReadsActor();
+                }
+                if (const auto* info = registry.FindType(type)) {
+                    if (info->source == "ConditionEngine" && (info->category == "actor" || info->category == "actorState" ||
+                                                              info->category == "gear" || info->category == "game")) {
+                        return true;
+                    }
+                    if (info->name == "Rule") {
+                        for (const char* field : {"ruleUUID", "ruleName"}) {
+                            const auto key = node.contains(field) && node[field].is_string() ? node[field].get<std::string>() : "";
+                            if (key.empty() || !seen.insert(key).second) continue;
+                            if (auto named = registry.FindNamed(key)) return TreeReadsActor(named->ToJsonComplete(), seen, depth + 1);
+                        }
+                        return false;
+                    }
+                }
+            }
+            for (const auto& [_, child] : node.items()) {
+                if (TreeReadsActor(child, seen, depth + 1)) return true;
+            }
+            return false;
+        }
+
+        bool ConditionReadsActor(const Condition& condition) {
+            if (DependsOnActor(condition.GetEffectiveEventDependencies())) return true;
+            std::unordered_set<std::string> seen;
+            return TreeReadsActor(condition.ToJsonComplete(), seen, 0);
+        }
+
         // Guards GetEventDependencies / ReadsActor against $a -> $b -> $a cycles
         thread_local std::unordered_set<std::string> t_resolving;
 
@@ -306,8 +348,11 @@ namespace ConditionEngine {
         // (a mod's setting that is not there) does not make the whole value unavailable
         if (op_ == Op::OrElse) {
             if (args_.size() != 2 || !args_[0] || !args_[1]) return ValueResult::Fail(ValueStatus::Error, "orElse takes 2 arguments");
-            auto first = args_[0]->ReadCounted(context);
-            if (first.Ok()) return first;
+            // (a part whose mod or integration is missing is not read at all)
+            if (args_[0]->CheckAvailability().Ready()) {
+                auto first = args_[0]->ReadCounted(context);
+                if (first.Ok()) return first;
+            }
             return args_[1]->ReadCounted(context);
         }
         ValueResult result;
@@ -471,12 +516,12 @@ namespace ConditionEngine {
             } else {
                 result = ValueResult::Fail(ValueStatus::Unavailable, "no source provides " + def.name);
             }
-            // (what an assumption gives must not be kept as the last good value)
-            if (def.graceSeconds > 0.0 && !disabled && !context.assumptions) {  // grace covers failed reads, not disabled actors
+            if (def.graceSeconds > 0.0 && !disabled) {  // grace covers failed reads, not disabled actors
                 const auto slot = std::make_pair(key, def.global ? RE::FormID(0) : PushedValues::ActorKey(context.GetActor()));
                 std::lock_guard lock(g_lastGoodMutex);
                 if (result.Ok()) {
-                    g_lastGood[slot] = {result.value, result.sampledAt.value_or(ValueResult::Clock::now())};
+                    // What an assumption gives must not be kept as the last good value
+                    if (!context.assumptions) g_lastGood[slot] = {result.value, result.sampledAt.value_or(ValueResult::Clock::now())};
                 } else if (auto it = g_lastGood.find(slot); it != g_lastGood.end() &&
                            ValueResult::Clock::now() - it->second.at <= std::chrono::duration<double>(def.graceSeconds)) {
                     // Within grace: the last good value, its age showing how stale it is
@@ -488,6 +533,11 @@ namespace ConditionEngine {
             if (!result.Ok() && def.fallback) result.value = *def.fallback;
             return result;
         }
+    }
+
+    void ClearLastGoodValues() {
+        std::lock_guard lock(g_lastGoodMutex);
+        g_lastGood.clear();
     }
 
     ValueResult NamedValueRef::Read(const EvaluationContext& context) const {
@@ -557,6 +607,8 @@ namespace ConditionEngine {
         return condition_ ? condition_->GetEffectiveEventDependencies() : EventDependency::None;
     }
 
+    bool TruthValue::ReadsActor() const { return condition_ && ConditionReadsActor(*condition_); }
+
     json TruthValue::ToJson() const {
         return {{"type", "Truth"}, {"condition", condition_ ? condition_->ToJsonComplete() : json(nullptr)}};
     }
@@ -583,6 +635,8 @@ namespace ConditionEngine {
         if (condition_->forcePolled) deps |= EventDependency::Polled;
         return deps;
     }
+
+    bool TypeValue::ReadsActor() const { return condition_ && ConditionReadsActor(*condition_); }
 
     json TypeValue::ToJson() const {
         if (!condition_) return nullptr;
@@ -751,7 +805,7 @@ namespace ConditionEngine {
                 ResolvingGuard guard(Lower(name));  // a self-reference must not recurse
                 const bool combined = definition.is_object() && definition.value("combined", false);
                 def->global = def->value ? !def->value->ReadsActor() : combined;
-                if (def->enabledWhen && DependsOnActor(def->enabledWhen->GetEventDependencies())) def->global = false;
+                if (def->enabledWhen && ConditionReadsActor(*def->enabledWhen)) def->global = false;
                 break;
             }
         }

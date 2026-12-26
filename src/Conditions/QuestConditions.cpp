@@ -1,6 +1,8 @@
 #include "ConditionEngine/Conditions/QuestConditions.h"
+#include "ConditionEngine/Availability.h"
 #include "ConditionEngine/Condition.h"
 #include "ConditionEngine/EvaluationContext.h"
+#include "ConditionEngine/Forms.h"
 
 namespace ConditionEngine {
 
@@ -11,20 +13,28 @@ namespace ConditionEngine {
         : questFormId(0), questName(name), targetStage(stage), operation(op) {}
 
     bool QuestStageCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult QuestStageCondition::EvaluateTri(const EvaluationContext& context) const {
         const auto stage = ReadValue(context);
-        return stage.Ok() && CompareInt(static_cast<int>(stage.value), targetStage, operation);
+        return TriResult::From(stage, CompareInt(static_cast<int>(stage.value), targetStage, operation));
+    }
+
+    RE::TESQuest* QuestStageCondition::ResolveQuest() const {
+        // Looked up once; a failed lookup is retried when the revision moves (plugins loaded, definitions changed)
+        const auto revision = Availability::Get().Revision();
+        if (!cachedQuest_ && (!attempted_ || attemptRevision_ != revision)) {
+            attempted_ = true;
+            attemptRevision_ = revision;
+            if (questFormId != 0) cachedQuest_ = RE::TESForm::LookupByID<RE::TESQuest>(questFormId);
+            else if (auto* form = Forms::LookupAny(questName)) cachedQuest_ = form->As<RE::TESQuest>();
+        }
+        return cachedQuest_;
     }
 
     ValueResult QuestStageCondition::ReadValue(const EvaluationContext&) const {
-        RE::TESQuest* quest = nullptr;
-        if (questFormId != 0) {
-            quest = RE::TESForm::LookupByID<RE::TESQuest>(questFormId);
-        } else if (!questName.empty()) {
-            auto* form = RE::TESForm::LookupByEditorID(questName);
-            if (form) {
-                quest = form->As<RE::TESQuest>();
-            }
-        }
+        auto* quest = ResolveQuest();
         if (!quest) {
             return ValueResult::Fail(ValueStatus::Unavailable,
                                      "quest not found: " + (questName.empty() ? std::to_string(questFormId) : questName));

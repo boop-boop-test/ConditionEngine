@@ -59,7 +59,8 @@ namespace ConditionEngine {
         float currentValue = avOwner->GetActorValue(av);
 
         if (usePercentage) {
-            float maxValue = avOwner->GetPermanentActorValue(av);
+            // The maximum the game's own bars use: Fortify effects count
+            float maxValue = actor->GetActorValueMax(av);
             if (maxValue > 0.0f) {
                 currentValue = (currentValue / maxValue) * 100.0f;
             } else {
@@ -70,8 +71,12 @@ namespace ConditionEngine {
     }
 
     bool ActorValueCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult ActorValueCondition::EvaluateTri(const EvaluationContext& context) const {
         const auto current = ReadValue(context);
-        return current.Ok() && CompareFloatLocal(static_cast<float>(current.value), targetValue, operation);
+        return TriResult::From(current, CompareFloatLocal(static_cast<float>(current.value), targetValue, operation));
     }
 
     std::string ActorValueCondition::GetDescription() const {

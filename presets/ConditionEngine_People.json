@@ -14,7 +14,12 @@
                 "0x50920|Skyrim.esm",   // JobJarlFaction
                 "0x50922|Skyrim.esm",   // JobStewardFaction
                 "0x5091F|Skyrim.esm",   // JobHousecarlFaction
-                "0x5091E|Skyrim.esm"    // JobCourtWizardFaction
+                "0x5091E|Skyrim.esm",   // JobCourtWizardFaction
+                // Court wizards whose NPC record does not make them a member of the faction
+                "0x14146|Skyrim.esm",   // Wuunferth the Unliving (Windhelm)
+                "0x1361D|Skyrim.esm",   // Madena (Dawnstar)
+                "0x132AA|Skyrim.esm",   // Sybille Stentor (Solitude)
+                "0x1338E|Skyrim.esm"    // Calcelmo (Markarth)
             ]
         },
         "leaders": {

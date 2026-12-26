@@ -79,6 +79,8 @@ namespace ConditionEngine {
         std::vector<std::string> keywords;
         bool matchAny;
         
+        // Each keyword as an editor ID: a form string is looked up, a name stays as it is
+        std::vector<std::string> EditorIds() const;
         static bool HasLocationKeyword(RE::BGSLocation* location, const std::string& keywordName);
     };
 

@@ -1,6 +1,8 @@
 #include "ConditionEngine/Conditions/CompareCondition.h"
 #include "ConditionEngine/Expression.h"
 
+#include <cmath>
+
 namespace ConditionEngine {
 
     CompareCondition::CompareCondition(std::shared_ptr<const Value> left, ComparisonOperator op,
@@ -14,7 +16,7 @@ namespace ConditionEngine {
     }
 
     TriResult CompareCondition::EvaluateTri(const EvaluationContext& context) const {
-        if (!left_ || !right_) return TriResult::Of(false);
+        if (!left_ || !right_) return TriResult::Unavailable("a side of the comparison is not a value");
         const auto lhs = left_->ReadCounted(context);
         const auto rhs = right_->ReadCounted(context);
         if (lhs.status == ValueStatus::Pending) return TriResult::Pending(lhs.reason);
@@ -31,14 +33,25 @@ namespace ConditionEngine {
         return CompareValues(*lhs, op_, *rhs);
     }
 
+    namespace {
+        // The game and Papyrus keep 32-bit floats: their 0.7 is 0.69999999 as a double. Numbers that are the same
+        // float are the same number. Past 2^24 a float skips whole numbers, so there only equal doubles are equal.
+        bool SameNumber(double a, double b) {
+            if (a == b) return true;
+            constexpr double kExactInFloat = 16777216.0;
+            return std::abs(a) < kExactInFloat && std::abs(b) < kExactInFloat && static_cast<float>(a) == static_cast<float>(b);
+        }
+    }
+
     bool CompareValues(double lhs, ComparisonOperator op, double rhs) {
+        const bool same = SameNumber(lhs, rhs);
         switch (op) {
-            case ComparisonOperator::Equal: return lhs == rhs;
-            case ComparisonOperator::NotEqual: return lhs != rhs;
-            case ComparisonOperator::GreaterThan: return lhs > rhs;
-            case ComparisonOperator::LessThan: return lhs < rhs;
-            case ComparisonOperator::GreaterEqual: return lhs >= rhs;
-            case ComparisonOperator::LessEqual: return lhs <= rhs;
+            case ComparisonOperator::Equal: return same;
+            case ComparisonOperator::NotEqual: return !same;
+            case ComparisonOperator::GreaterThan: return !same && lhs > rhs;
+            case ComparisonOperator::LessThan: return !same && lhs < rhs;
+            case ComparisonOperator::GreaterEqual: return same || lhs > rhs;
+            case ComparisonOperator::LessEqual: return same || lhs < rhs;
         }
         return false;
     }

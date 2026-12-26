@@ -44,6 +44,14 @@ namespace ConditionEngine {
         return json;
     }
 
+    std::vector<std::string> HasSlotsEquippedCondition::Validate() const {
+        if (slots_.empty()) return {"Slots Equipped condition: no slots specified"};
+        for (const auto slot : slots_) {
+            if (slot < 30 || slot > 61) return {"Slots Equipped condition: " + std::to_string(slot) + " is not a biped slot (30-61)"};
+        }
+        return {};
+    }
+
     std::unique_ptr<Condition> HasSlotsEquippedCondition::Clone() const {
         return std::make_unique<HasSlotsEquippedCondition>(slots_, matchAll_);
     }

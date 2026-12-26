@@ -102,8 +102,9 @@ namespace ConditionEngine {
         return result;
     }
 
-    std::unique_ptr<Condition> Registry::Create(const nlohmann::json& json) const {
+    std::unique_ptr<Condition> Registry::Create(const nlohmann::json& json, std::string* error) const {
         if (!json.is_object() || !json.contains("type") || !json["type"].is_string()) {
+            if (error) *error = "a condition without a type";
             return nullptr;
         }
 
@@ -134,7 +135,8 @@ namespace ConditionEngine {
                     return proxied;
                 }
             }
-            SKSE::log::warn("Condition::FromJson - Unknown condition type '{}', condition will be dropped", type);
+            SKSE::log::warn("Condition::FromJson - Unknown condition type '{}'", type);
+            if (error) *error = "unknown condition type '" + type + "'";
             return nullptr;
         }
 
@@ -143,14 +145,18 @@ namespace ConditionEngine {
             result = factory(json);
         } catch (const std::exception& e) {
             // A ${parameter} in a number or yes/no field cannot be read before it has a value; the caller reads it then
-            if (json.dump().find("${") != std::string::npos) {
+            if (json.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace).find("${") != std::string::npos) {
                 SKSE::log::debug("Condition::FromJson - '{}' waits for its parameter: {}", type, e.what());
             } else {
                 SKSE::log::warn("Condition::FromJson - Failed to parse '{}' condition: {}", type, e.what());
             }
+            if (error) *error = type + ": " + e.what();
             return nullptr;
         }
-        if (!result) return nullptr;
+        if (!result) {
+            if (error) *error = "'" + type + "' could not be built";
+            return nullptr;
+        }
 
         // Cross-cutting fields that apply to all condition types
         result->forcePolled = json.value("forcePolled", false);

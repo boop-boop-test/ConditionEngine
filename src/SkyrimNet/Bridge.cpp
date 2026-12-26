@@ -1,5 +1,6 @@
 #include "Bridge.h"
 
+#include "../ApiInternal.h"
 #include "../Dials/CEApi.h"
 #include "../Dials/GameHost.h"
 #include "../Dials/Service.h"
@@ -57,6 +58,7 @@ namespace ConditionEngine::SkyrimNet {
             bool ready = false;
             bool queued = false;
             Clock::time_point askedAt{};
+            Clock::time_point readAt{};  // zero = never
         };
         std::mutex g_mutex;
         std::condition_variable g_ready;
@@ -194,6 +196,7 @@ namespace ConditionEngine::SkyrimNet {
                 e.eligible = std::move(eligible);
                 e.ready = true;
                 e.queued = false;
+                e.readAt = Clock::now();
             }
             g_ready.notify_all();
         }
@@ -201,12 +204,19 @@ namespace ConditionEngine::SkyrimNet {
         // ── One condition or value at a time (ce_condition, ce_value) ─────────
         // Main thread. An expression that does not compile is tried again at the next read: its name may come later.
         void ReadCondition(Answer& a, RE::Actor* actor) {
-            if (IsName(a.text)) {
-                if (const auto r = ConditionEngine_EvaluateNamed(a.text.c_str(), actor); r >= 0) {
-                    a.found = true;
-                    a.value = r == 1;
+            const auto answer = [&a](const ApiInternal::Decision& decision) {
+                a.found = decision.result.Decided();
+                if (a.found) {
+                    a.value = decision.result.state == TriState::True;
                     return;
                 }
+                a.error = decision.result.reason.empty() ? "cannot be read now" : decision.result.reason;
+                if (decision.missing && decision.result.state == TriState::Unavailable) {
+                    ReportOnce(std::string(kConditionDecorator) + "(\"" + a.text + "\"): " + a.error);
+                }
+            };
+            if (IsName(a.text)) {
+                if (const auto decision = ApiInternal::DecideNamed(a.text, actor)) return answer(*decision);
             }
             auto it = g_askedConditions.find(a.text);
             if (it == g_askedConditions.end()) {
@@ -219,8 +229,7 @@ namespace ConditionEngine::SkyrimNet {
                 }
                 it = g_askedConditions.emplace(a.text, h).first;
             }
-            a.found = true;
-            a.value = ConditionEngine_Evaluate(it->second, actor) == 1;
+            if (const auto decision = ApiInternal::Decide(it->second, actor)) answer(*decision);
         }
 
         void ReadValue(Answer& a, RE::Actor* actor) {
@@ -513,10 +522,7 @@ namespace ConditionEngine::SkyrimNet {
                         const auto j = nlohmann::json::parse(raw ? raw : "{}");
                         info.actor = j.value("originatingActorFormId", 0u);
                         info.other = j.value("targetActorFormId", 0u);
-                        if (auto data = j.find("data"); data != j.end() && data->is_string()) {
-                            const auto d = nlohmann::json::parse(data->get<std::string>(), nullptr, false);
-                            if (d.is_object()) info.text = d.value("text", d.value("line", std::string()));
-                        }
+                        if (auto data = j.find("data"); data != j.end()) info.text = EventText(*data);
                     } catch (...) {
                         return;
                     }
@@ -703,20 +709,21 @@ namespace ConditionEngine::SkyrimNet {
             std::chrono::duration<double>(Dials::GetSettings().skyrimNetRefresh));
         if (now - g_lastRefresh < every) return;
         g_lastRefresh = now;
-        std::vector<RE::FormID> asked;
+        std::vector<std::pair<Clock::time_point, RE::FormID>> asked;
         {
             std::lock_guard lock(g_mutex);
             for (auto it = g_cache.begin(); it != g_cache.end();) {
                 if (now - it->second.askedAt > kForgetAfter) {
                     it = g_cache.erase(it);
                 } else {
-                    asked.push_back(it->first);
+                    asked.emplace_back(it->second.readAt, it->first);
                     ++it;
                 }
             }
         }
+        std::ranges::sort(asked);  // the oldest answers first, so with many actors each one has its turn
         if (asked.size() > kMaxActors) asked.resize(kMaxActors);
-        for (const auto fid : asked) Refresh(fid);
+        for (const auto& [_, fid] : asked) Refresh(fid);
         RefreshAnswers(now);
     }
 

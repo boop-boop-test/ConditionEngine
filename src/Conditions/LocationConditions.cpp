@@ -1,6 +1,7 @@
 #include "ConditionEngine/Conditions/LocationConditions.h"
 #include "ConditionEngine/Condition.h"
 #include "ConditionEngine/EvaluationContext.h"
+#include "ConditionEngine/Forms.h"
 
 namespace ConditionEngine {
 
@@ -283,6 +284,18 @@ namespace ConditionEngine {
     LocationKeywordCondition::LocationKeywordCondition(const std::vector<std::string>& kws, bool any)
         : keywords(kws), matchAny(any) {}
 
+    std::vector<std::string> LocationKeywordCondition::EditorIds() const {
+        std::vector<std::string> ids;
+        ids.reserve(keywords.size());
+        for (const auto& kw : keywords) {
+            const bool isForm = Forms::IsFormString(kw) || kw.starts_with("0x") || kw.starts_with("0X");
+            const auto* keyword = isForm ? Forms::LookupAny(kw) : nullptr;
+            const char* id = keyword ? keyword->GetFormEditorID() : nullptr;
+            ids.emplace_back(id && *id ? id : kw);
+        }
+        return ids;
+    }
+
     bool LocationKeywordCondition::HasLocationKeyword(RE::BGSLocation* location, const std::string& keywordName) {
         if (!location) return false;
         
@@ -291,7 +304,7 @@ namespace ConditionEngine {
             std::uint32_t max = currentLoc->GetNumKeywords();
             for (std::uint32_t i = 0; i < max; i++) {
                 auto keyword = currentLoc->GetKeywordAt(i);
-                if (keyword && keyword.value() && keyword.value()->GetFormEditorID() == keywordName) {
+                if (keyword && keyword.value() && _stricmp(keyword.value()->GetFormEditorID(), keywordName.c_str()) == 0) {
                     return true;
                 }
             }
@@ -302,23 +315,24 @@ namespace ConditionEngine {
 
     bool LocationKeywordCondition::Evaluate(const EvaluationContext& context) const {
         if (keywords.empty()) return false;
+        const auto ids = EditorIds();
         if (context.assumptions && context.assumptions->locationTypes) {
             const auto has = [&](const std::string& kw) { return context.assumptions->HasLocationKeyword(kw); };
-            return matchAny ? std::ranges::any_of(keywords, has) : std::ranges::all_of(keywords, has);
+            return matchAny ? std::ranges::any_of(ids, has) : std::ranges::all_of(ids, has);
         }
 
         auto currentLocation = context.GetCurrentLocation();
         if (!currentLocation) return false;
         
         if (matchAny) {
-            for (const auto& kw : keywords) {
+            for (const auto& kw : ids) {
                 if (HasLocationKeyword(currentLocation, kw)) {
                     return true;
                 }
             }
             return false;
         } else {
-            for (const auto& kw : keywords) {
+            for (const auto& kw : ids) {
                 if (!HasLocationKeyword(currentLocation, kw)) {
                     return false;
                 }

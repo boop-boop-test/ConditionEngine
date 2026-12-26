@@ -113,12 +113,14 @@
         {
           "label": "Got hit",
           "on": "Hit",
+          "if": "IsPlayer",
           "add": 12,
           "cooldown": 1
         },
         {
           "label": "A fight starts",
           "on": "CombatStart",
+          "if": "IsPlayer",
           "add": 25
         },
         {
@@ -336,7 +338,7 @@
       "track": "IsFollower && !IsPlayer",
       "rules": [
         {
-          "label": "A spell starts (about once a day)",
+          "label": "A spell starts (about once in two days)",
           "every": 1,
           "clock": "game",
           "chance": 0.05,
@@ -363,7 +365,7 @@
       "enabled": false
     },
     "example_annoyance": {
-      "description": "Every line someone says to an NPC annoys them a little; it fades over an hour.",
+      "description": "Every line someone says to an NPC annoys them a little; it fades by 20 points in each game hour.",
       "label": "Annoyance",
       "range": [
         0,

@@ -21,6 +21,7 @@ namespace ConditionEngine {
         std::string GetDescription() const override;
         nlohmann::json ToJson() const override;
         std::unique_ptr<Condition> Clone() const override;
+        std::vector<std::string> Validate() const override;
         EventDependency GetEventDependencies() const override { return EventDependency::Equipment; }
 
     private:

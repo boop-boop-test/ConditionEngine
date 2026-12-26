@@ -122,7 +122,7 @@ namespace ConditionEngine::Weather {
         // The levels that Classify gives a plain vanilla weather of the kind
         static const Entry kPresets[] = {
             {{"clear", "pleasant"}, Record::kPleasant, {{Kind::Clear, 100}, {Kind::Wind, 10}}},
-            {{"cloudy"}, Record::kCloudy, {{Kind::Clouds, 50}, {Kind::Wind, 10}}},
+            {{"cloudy"}, Record::kCloudy, {{Kind::Clouds, 75}, {Kind::Wind, 10}}},
             {{"overcast"}, Record::kCloudy, {{Kind::Clouds, 75}, {Kind::Wind, 10}}},
             {{"rainy", "rain", "precipitation"}, Record::kRainy,
              {{Kind::Rain, 50}, {Kind::Precipitation, 50}, {Kind::Clouds, 75}, {Kind::Wind, 10}}},
@@ -131,18 +131,18 @@ namespace ConditionEngine::Weather {
             {{"stormy", "storm"}, Record::kRainy,
              {{Kind::Storm, 75}, {Kind::Rain, 75}, {Kind::Precipitation, 75}, {Kind::Clouds, 100}, {Kind::Wind, 50}}},
             {{"thunderstorm", "thunder"}, Record::kRainy,
-             {{Kind::Thunder, 75}, {Kind::Storm, 75}, {Kind::Rain, 75}, {Kind::Precipitation, 75}, {Kind::Clouds, 100},
+             {{Kind::Thunder, 75}, {Kind::Storm, 100}, {Kind::Rain, 75}, {Kind::Precipitation, 75}, {Kind::Clouds, 100},
               {Kind::Wind, 50}}},
             {{"blizzard"}, Record::kSnow,
              {{Kind::Blizzard, 75}, {Kind::Storm, 75}, {Kind::Snow, 75}, {Kind::Precipitation, 75}, {Kind::Clouds, 100},
               {Kind::Wind, 70}}},
             {{"foggy", "fog"}, Record::kCloudy, {{Kind::Fog, 50}, {Kind::Clouds, 75}, {Kind::Wind, 5}}},
-            {{"misty"}, Record::kCloudy, {{Kind::Fog, 25}, {Kind::Clouds, 50}, {Kind::Wind, 5}}},
-            {{"windy"}, Record::kCloudy, {{Kind::Wind, 50}, {Kind::Clouds, 50}}},
+            {{"misty"}, Record::kCloudy, {{Kind::Fog, 25}, {Kind::Clouds, 75}, {Kind::Wind, 5}}},
+            {{"windy"}, Record::kCloudy, {{Kind::Wind, 50}, {Kind::Clouds, 75}}},
             {{"ashfall", "ash"}, Record::kCloudy, {{Kind::Ash, 50}, {Kind::Clouds, 75}, {Kind::Wind, 20}}},
             {{"sandstorm"}, Record::kCloudy,
              {{Kind::Sand, 75}, {Kind::Storm, 75}, {Kind::Clouds, 100}, {Kind::Wind, 70}}},
-            {{"dusty"}, Record::kCloudy, {{Kind::Sand, 25}, {Kind::Clouds, 50}, {Kind::Wind, 30}}},
+            {{"dusty"}, Record::kCloudy, {{Kind::Sand, 25}, {Kind::Clouds, 75}, {Kind::Wind, 30}}},
             {{"aurora"}, Record::kPleasant, {{Kind::Aurora, 100}, {Kind::Clear, 100}, {Kind::Wind, 10}}},
         };
 
@@ -157,11 +157,20 @@ namespace ConditionEngine::Weather {
 
         Record record;
         record.editorId = preset.name;
+        // Only the name is known: its words say how the weather is classed, and the class decides most levels
+        const auto list = EditorIdWords(preset.name);
+        const WordSet words(list.begin(), list.end());
+        if (Any(words, {"snow", "snowy", "snowstorm", "blizzard", "blizzards", "whiteout"})) record.flags = Record::kSnow;
+        else if (Any(words, {"rain", "rains", "rainy", "raining", "rainstorm", "drizzle", "downpour"}) || ThunderWord(words)) {
+            record.flags = Record::kRainy;
+        } else if (const auto dry = Classify(record); dry.Level(Kind::Clouds) || dry.Level(Kind::Fog) || dry.Level(Kind::Ash) ||
+                                                      dry.Level(Kind::Sand)) {
+            record.flags = Record::kCloudy;
+        } else {
+            record.flags = Record::kPleasant;
+        }
+        preset.flags = record.flags;
         preset.profile = Classify(record);
-        preset.flags = preset.profile.Level(Kind::Snow)     ? Record::kSnow
-                       : preset.profile.Level(Kind::Rain)   ? Record::kRainy
-                       : preset.profile.Level(Kind::Clouds) ? Record::kCloudy
-                                                            : Record::kPleasant;
         return preset;
     }
 

@@ -123,8 +123,12 @@ namespace ConditionEngine {
     }
 
     bool LevelCondition::Evaluate(const EvaluationContext& context) const {
-        auto* actor = context.GetActor();
-        return actor && CompareInt(actor->GetLevel(), level_, op_);
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult LevelCondition::EvaluateTri(const EvaluationContext& context) const {
+        const auto current = ReadValue(context);
+        return TriResult::From(current, CompareInt(static_cast<int>(current.value), level_, op_));
     }
 
     std::string LevelCondition::GetDescription() const {

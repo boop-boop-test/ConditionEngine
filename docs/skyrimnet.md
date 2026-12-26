@@ -42,6 +42,8 @@ true: `{% if %}` on the text `false` runs, and `"0" > 5` is true. Inside an obje
 - **More fields**: `.found` is `false` when there is no answer, and `.error` says why. `get_dial` also has `.label`,
   `.unit`, `.min`, `.max` and `.percent` (0 to 100: where the value is in the range).
 - **An expression needs no named condition.** Write the text that you would write in a preset file or in the editor.
+- **A condition that cannot be read** for this actor (a missing mod, a name that nobody defined, no value for this
+  actor) has `.found` false: the answer is the fallback.
 - **A wrong name or expression** is one line in `ConditionEngine.log` and in the editor's sidebar.
 
 On a SkyrimNet older than API 18 these functions do not exist: a `{% if %}` is false, and a `{{ }}` line can show as
@@ -272,7 +274,7 @@ For a step-by-step example in the editor, see the tutorial [An NPC who holds a g
     "manic": {
       "kind": "toggle", "label": "Manic", "scope": "actor", "track": "IsFollower && !IsPlayer",
       "rules": [
-        {"label": "A spell starts (about once a day)", "every": 1, "clock": "game", "chance": 0.05, "cooldown": 20,
+        {"label": "A spell starts (about once in two days)", "every": 1, "clock": "game", "chance": 0.05, "cooldown": 20,
          "set": 1, "for": 0.5, "tell": "{name} is suddenly gripped by a manic restlessness."},
         {"label": "Being talked down", "aiAction": "CalmDown",
          "description": "Take a breath and calm down after a manic spell, when someone helps you settle",

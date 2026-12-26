@@ -150,6 +150,7 @@ set(CONDITION_ENGINE_SOURCES
     src/Conditions/ScriptValueConditions.cpp
     src/Conditions/TemperatureConditions.cpp
     src/Conditions/TimeConditions.cpp
+    src/Conditions/UnbuiltCondition.cpp
     src/Conditions/WeatherConditions.cpp
     src/Conditions/WorldConditions.cpp
     src/Settings.cpp
@@ -271,7 +272,7 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES
 option(CONDITIONENGINE_BUILD_TESTS "Build ConditionEngine unit tests" ${PROJECT_IS_TOP_LEVEL})
 if(PROJECT_IS_TOP_LEVEL AND CONDITIONENGINE_BUILD_TESTS)
     add_executable(condition-engine-tests tests/ExpressionTests.cpp tests/ValueTests.cpp tests/WeatherTests.cpp tests/GearTests.cpp tests/PeopleTests.cpp
-        tests/DialsTests.cpp tests/AssumptionTests.cpp tests/Benchmark.cpp src/Dials/Definition.cpp src/Dials/Engine.cpp src/Dials/OarValues.cpp
+        tests/DialsTests.cpp tests/AssumptionTests.cpp tests/RobustnessTests.cpp tests/Benchmark.cpp src/Dials/Definition.cpp src/Dials/Engine.cpp src/Dials/OarValues.cpp
         src/SkyrimNet/Requests.cpp ${CONDITION_ENGINE_SOURCES})
     target_compile_definitions(condition-engine-tests PRIVATE DIALS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_compile_definitions(condition-engine-tests PRIVATE CONDITIONENGINE_STATIC)

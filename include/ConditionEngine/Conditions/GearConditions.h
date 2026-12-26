@@ -17,6 +17,7 @@ namespace ConditionEngine {
         ItemCountCondition(std::string item, int count, ComparisonOperator op);
 
         bool Evaluate(const EvaluationContext& context) const override;
+        TriResult EvaluateTri(const EvaluationContext& context) const override;
         ValueResult ReadValue(const EvaluationContext& context) const override;
         std::string GetDescription() const override;
         nlohmann::json ToJson() const override;
@@ -67,6 +68,7 @@ namespace ConditionEngine {
         ArmorWarmthCondition(bool coverage, float value, ComparisonOperator op);
 
         bool Evaluate(const EvaluationContext& context) const override;
+        TriResult EvaluateTri(const EvaluationContext& context) const override;
         ValueResult ReadValue(const EvaluationContext& context) const override;
         std::string GetDescription() const override;
         nlohmann::json ToJson() const override;

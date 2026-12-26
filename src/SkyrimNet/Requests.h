@@ -41,6 +41,9 @@ namespace ConditionEngine::SkyrimNet {
 
     bool IsName(std::string_view text);  // letters, digits, _ . : - (no expression)
 
+    // The text of an event, from its "data" (an object, or JSON text): what was said, or the event's own text
+    std::string EventText(const nlohmann::json& data);
+
     // {"found", "value", "label", "unit", "min", "max", "percent", "error"}
     nlohmann::json DialAnswer(const Dials::DialDef& def, double value);
     // The answer when there is no value: the fallback, or `otherwise` when none was given

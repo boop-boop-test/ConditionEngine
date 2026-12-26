@@ -50,8 +50,8 @@ window.DIAL_TEMPLATES = [
     json: {
       label: 'Adrenaline', range: [0, 100],
       rules: [
-        { label: 'A hit', on: 'Hit', add: 12, cooldown: 1 },
-        { label: 'A fight starts', on: 'CombatStart', add: 25 },
+        { label: 'A hit', on: 'Hit', if: 'IsPlayer', add: 12, cooldown: 1 },
+        { label: 'A fight starts', on: 'CombatStart', if: 'IsPlayer', add: 25 },
         { label: 'Decreases', while: '!Combat', approach: 0, halfLife: 20 }
       ],
       thresholds: [60],
@@ -144,12 +144,12 @@ window.DIAL_TEMPLATES = [
     }
   },
   {
-    id: 'manic', title: 'Manic spells (SkyrimNet)', blurb: 'Approximately one time each day, a follower becomes manic for half an hour. SkyrimNet knows this, keeps a memory of it, and can calm the follower.',
+    id: 'manic', title: 'Manic spells (SkyrimNet)', blurb: 'Approximately one time in two days, a follower becomes manic for half an hour. SkyrimNet knows this, keeps a memory of it, and can calm the follower.',
     json: {
       kind: 'toggle', label: 'Manic', scope: 'actor', track: 'IsFollower && !IsPlayer',
       description: 'A manic period: restless, talks much, acts fast',
       rules: [
-        { label: 'A manic period starts (approximately one time each day)', every: 1, clock: 'game', chance: 0.05, cooldown: 20, set: 1, for: 0.5,
+        { label: 'A manic period starts (approximately one time in two days)', every: 1, clock: 'game', chance: 0.05, cooldown: 20, set: 1, for: 0.5,
           tell: '{name} suddenly becomes manic and restless.' },
         { label: 'A person calms the NPC', aiAction: 'CalmDown', description: 'Breathe slowly and become calm after a manic period, when a person helps you',
           if: '@Manic', set: 0, tell: '{name} becomes calm.' }
@@ -160,7 +160,7 @@ window.DIAL_TEMPLATES = [
     }
   },
   {
-    id: 'annoyance', title: 'Annoyed by talk (SkyrimNet)', blurb: 'Each line that a person says to an NPC annoys the NPC a little. This decreases in one hour.',
+    id: 'annoyance', title: 'Annoyed by talk (SkyrimNet)', blurb: 'Each line that a person says to an NPC annoys the NPC a little. It decreases by 20 points in each game hour.',
     json: {
       label: 'Annoyance', range: [0, 100], scope: 'actor', track: '!IsPlayer',
       rules: [

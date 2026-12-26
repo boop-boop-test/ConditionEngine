@@ -242,7 +242,8 @@ namespace ConditionEngine::Dials {
         double RawValue(const Dial& dial, ActorKey key) const;
 
         // Sets a cell's raw value and records the change. `discrete`: an action, not a rate.
-        void Write(Dial& dial, ActorKey key, double raw, const std::string& cause, bool discrete);
+        // `arrived`: the last step to a target, published however small it is
+        void Write(Dial& dial, ActorKey key, double raw, const std::string& cause, bool discrete, bool arrived = false);
 
         bool IsTracked(Dial& dial, ActorKey actor);
         ActorKey ActorFor(const Rule& rule, const EventInfo& info) const;

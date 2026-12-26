@@ -159,7 +159,8 @@ namespace ConditionEngine {
         // Sets a registered type's cost class (see TypeInfo::cost). False when unknown.
         bool SetTypeCost(const std::string& nameOrAlias, int cost);
         std::vector<const TypeInfo*> GetTypes() const;
-        std::unique_ptr<Condition> Create(const nlohmann::json& json) const;
+        // `error` (may be null) gets the reason when nothing is returned.
+        std::unique_ptr<Condition> Create(const nlohmann::json& json, std::string* error = nullptr) const;
 
         // Called by Create for types nobody registered (e.g. to proxy types that live
         // in another module). Returning null drops the condition as before.

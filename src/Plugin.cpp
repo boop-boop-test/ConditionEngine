@@ -50,6 +50,7 @@ namespace {
         ConditionEngine::Papyrus::ClearScriptState();
         ConditionEngine::PushedValues::Get().ClearAll();  // pushed values are never saved
         ConditionEngine::PapyrusCalls::Get().ClearAll();
+        ConditionEngine::ClearLastGoodValues();
         ConditionEngine::Watcher::Get().OnGameLoad();
     }
 

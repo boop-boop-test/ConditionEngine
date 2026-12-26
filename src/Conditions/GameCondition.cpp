@@ -191,12 +191,16 @@ namespace ConditionEngine {
     }
 
     bool GameCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult GameCondition::EvaluateTri(const EvaluationContext& context) const {
         const auto& compiled = Compile();
-        if (!compiled.ok) return false;
+        if (!compiled.ok) return TriResult::Unavailable(compiled.error);
 
         auto* player = RE::PlayerCharacter::GetSingleton();
         RE::TESObjectREFR* subject = runOn_ == RunOn::Player ? player : context.GetActor();
-        if (!subject) return false;
+        if (!subject) return TriResult::Unavailable("no actor");
 
         RE::TESConditionItem item;
         item.next = nullptr;
@@ -210,7 +214,7 @@ namespace ConditionEngine {
         item.data.object = runOn_ == RunOn::Target ? RE::CONDITIONITEMOBJECT::kTarget : RE::CONDITIONITEMOBJECT::kSelf;
 
         RE::ConditionCheckParams params(subject, player);
-        return item.IsTrue(params);
+        return TriResult::Of(item.IsTrue(params));
     }
 
     ValueResult GameCondition::ReadValue(const EvaluationContext& context) const {

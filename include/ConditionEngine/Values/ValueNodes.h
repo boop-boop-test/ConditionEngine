@@ -103,6 +103,7 @@ namespace ConditionEngine {
 
         ValueResult Read(const EvaluationContext& context) const override;
         EventDependency GetEventDependencies() const override;
+        bool ReadsActor() const override;
         nlohmann::json ToJson() const override;
         std::vector<std::string> Validate() const override;
         std::optional<double> ConstantValue() const override {
@@ -123,6 +124,7 @@ namespace ConditionEngine {
 
         ValueResult Read(const EvaluationContext& context) const override;
         EventDependency GetEventDependencies() const override;
+        bool ReadsActor() const override;
         nlohmann::json ToJson() const override;  // the condition's JSON without its comparison
         std::vector<std::string> Validate() const override;
         int Cost() const override { return condition_ ? condition_->Cost() : 0; }

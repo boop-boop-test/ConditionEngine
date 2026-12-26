@@ -92,7 +92,7 @@ check after a load, or after an actor comes into range, only records the state: 
 | `send` | `"send": "MyMod_FightOver"` | Sends an SKSE mod event for other mods' scripts (below). Does not change the dial |
 
 Amounts are numbers or ConditionEngine value expressions: `"rate": "-$hunger / 100"`, `"set": "$cold"`,
-`"approach": "ActorValue(Health, usePercentage=true) * 100"`. Inside a rule, `DialsEvent` reads the event's
+`"approach": "ActorValue(Health, usePercentage=true)"`. Inside a rule, `DialsEvent` reads the event's
 number (a mod event's number, the count of items added, the hours slept). An expression that cannot be read
 for the actor right now (a missing mod, an unloaded actor) makes the rule do nothing.
 
@@ -125,13 +125,13 @@ default), sender = the actor the rule acted on (the player for global dials fire
 |---|---|
 | `if` | A condition on the actor the rule acts on; the rule only fires when it is true |
 | `for` | Undo after this long (seconds, or game hours with `clock: game`). `set` / `toggle` / `cycle` / `reset` restore the value from before; firing again while it lasts extends it. Each `add` takes back its own amount, so adds stack |
-| `cooldown` | Seconds (or game hours) before the rule fires again for the same actor |
-| `chance` | 0 to 1: the share of times it fires |
+| `cooldown` | Seconds (or game hours) before the rule fires again for the same actor. Not with `while` |
+| `chance` | 0 to 1: the share of times it fires. Not with `while` |
 | `clock` | `real` (seconds of unpaused play, the default) or `game` (game hours: sleeping and waiting count) |
-| `actor` | Who the rule acts on: `auto` (the event's actor), `other` (the event's other actor), `player`, `crosshair` (what the player looks at) |
+| `actor` | Events, keys and AI actions: who the rule acts on: `auto` (the event's actor), `other` (the event's other actor), `player`, `crosshair` (what the player looks at) |
 | `form` | Events: the event's form must be this one: `"0x12EB7\|Skyrim.esm"`, or an editor ID for forms that keep theirs (keywords, globals) |
 | `keyword` | Events: the event's form has this keyword (`"WeapTypeSword"`, `"MagicDamageFire"`) |
-| `text` | Mod events: the string argument; menus: the menu; animations: the tag; skills: the skill |
+| `text` | Mod events: the string argument; menus: the menu; animations: the tag; skills: the skill; SkyrimNet dialogue: the line |
 | `other` | Events: `player` or `!player` (who the event's other actor is) |
 | `otherIf` | Events: a condition on the event's other actor |
 | `tell` | Tell SkyrimNet this text when the rule fires. `{name}`, `{value}`, `{label}` are filled in |

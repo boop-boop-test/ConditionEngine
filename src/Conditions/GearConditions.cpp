@@ -19,7 +19,7 @@ namespace ConditionEngine {
 
         constexpr std::string_view kWeaponTypes[] = {
             "Unarmed", "Sword", "Dagger", "WarAxe", "Mace", "Greatsword", "Battleaxe",
-            "Warhammer", "Bow", "Crossbow", "Staff", "Spell", "Shield", "Torch",
+            "Warhammer", "Bow", "Crossbow", "Staff", "Spell", "Scroll", "Shield", "Torch",
         };
 
         bool IsKnownWeaponType(const std::string& type) {
@@ -90,8 +90,12 @@ namespace ConditionEngine {
     }
 
     bool ArmorWarmthCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult ArmorWarmthCondition::EvaluateTri(const EvaluationContext& context) const {
         const auto r = ReadValue(context);
-        return r.Ok() && CompareFloat(static_cast<float>(r.value), value_, op_);
+        return TriResult::From(r, CompareFloat(static_cast<float>(r.value), value_, op_));
     }
 
     std::vector<std::string> ArmorWarmthCondition::Breakdown(RE::Actor* actor) {
@@ -134,8 +138,12 @@ namespace ConditionEngine {
     }
 
     bool ItemCountCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult ItemCountCondition::EvaluateTri(const EvaluationContext& context) const {
         const auto total = ReadValue(context);
-        return total.Ok() && CompareInt(static_cast<int>(total.value), count_, op_);
+        return TriResult::From(total, CompareInt(static_cast<int>(total.value), count_, op_));
     }
 
     ValueResult ItemCountCondition::ReadValue(const EvaluationContext& context) const {
@@ -198,6 +206,7 @@ namespace ConditionEngine {
         auto* object = actor->GetEquippedObject(leftHand);
         if (!object) return "Unarmed";
         if (object->Is(RE::FormType::Spell)) return "Spell";
+        if (object->Is(RE::FormType::Scroll)) return "Scroll";
         if (object->Is(RE::FormType::Armor)) return "Shield";
         if (object->Is(RE::FormType::Light)) return "Torch";
 
@@ -331,7 +340,7 @@ namespace ConditionEngine {
                            {"Coverage", "Coverage", "Frostfall coverage points, 0-291 (keeps rain and snow off)"}},
                           "Warmth"),
                      Comparison("operator", "Operator", "GreaterOrEqual"),
-                     Int("value", "Points", 165).Range(0, 400)})
+                     Int("value", "Points", 0).Range(0, 400)})
             .Positional({"measure", "value"})
             .Compare("value")
             .Value({.min = 0, .max = 400, .integer = true})
@@ -352,7 +361,7 @@ namespace ConditionEngine {
             .Describe("What the actor holds in a hand")
             .Fields({EnumList("weaponTypes", "Weapon Types",
                               Options({"Unarmed", "Sword", "Dagger", "WarAxe", "Mace", "Greatsword", "Battleaxe",
-                                       "Warhammer", "Bow", "Crossbow", "Staff", "Spell", "Shield", "Torch"}))
+                                       "Warhammer", "Bow", "Crossbow", "Staff", "Spell", "Scroll", "Shield", "Torch"}))
                          .Required(),
                      Enum("hand", "Hand", Options({"Either", "Right", "Left", "Both"}), "Either")})
             .Factory([](const json& j) {

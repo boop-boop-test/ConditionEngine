@@ -74,6 +74,7 @@ void RunGearTests(void (*check)(bool ok, const std::string& what));     // GearT
 void RunDialsTests(void (*check)(bool ok, const std::string& what));    // DialsTests.cpp
 void RunPeopleTests(void (*check)(bool ok, const std::string& what));   // PeopleTests.cpp
 void RunAssumptionTests(void (*check)(bool ok, const std::string& what));  // AssumptionTests.cpp
+void RunRobustnessTests(void (*check)(bool ok, const std::string& what));  // RobustnessTests.cpp
 int RunBenchmark();                                                    // Benchmark.cpp
 
 int main(int argc, char** argv) {
@@ -336,6 +337,7 @@ int main(int argc, char** argv) {
     RunPeopleTests(&Check);  // after the value tests, which load the built-in presets
     RunDialsTests(&Check);
     RunAssumptionTests(&Check);
+    RunRobustnessTests(&Check);
 
     std::printf("%d/%d checks passed\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

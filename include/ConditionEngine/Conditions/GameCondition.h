@@ -31,6 +31,7 @@ namespace ConditionEngine {
                       RunOn runOn = RunOn::Subject);
 
         bool Evaluate(const EvaluationContext& context) const override;
+        TriResult EvaluateTri(const EvaluationContext& context) const override;
         // The function's raw result (GetLevel -> 20, GetActorValuePercent -> 0.3)
         ValueResult ReadValue(const EvaluationContext& context) const override;
         std::string GetDescription() const override;

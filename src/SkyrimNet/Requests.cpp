@@ -81,6 +81,16 @@ namespace ConditionEngine::SkyrimNet {
         return r;
     }
 
+    std::string EventText(const nlohmann::json& data) {
+        const auto parsed = data.is_string() ? nlohmann::json::parse(data.get<std::string>(), nullptr, false) : data;
+        if (!parsed.is_object()) return {};
+        for (const char* field : {"text", "line", "dialogue"}) {  // "dialogue": SkyrimNet's dialogue events
+            const auto it = parsed.find(field);
+            if (it != parsed.end() && it->is_string() && !it->get_ref<const std::string&>().empty()) return it->get<std::string>();
+        }
+        return {};
+    }
+
     nlohmann::json DialAnswer(const DialDef& def, double value) {
         const double span = def.max - def.min;
         const double percent = span > 0 ? std::clamp((value - def.min) / span, 0.0, 1.0) * 100.0 : 0.0;

@@ -482,6 +482,23 @@ namespace {
     // ── Publishing ───────────────────────────────────────────────────────────
 
     void PublishTests() {
+        // Approach ends at its target: a level that starts exactly there is reached
+        {
+            FakeHost host;
+            Engine e(host);
+            Define(e, Parse("calm", R"({"range": [0, 100], "rules": [{"while": true, "approach": 50, "halfLife": 1}]})"));
+            Define(e, Parse("follow", R"({"range": [0, 100], "rules": [{"while": true, "approach": "$cold", "halfLife": 1}]})"));
+            host.values["$cold"][0] = 50;
+            double published = -1;
+            for (int i = 0; i < 60; ++i) {
+                e.Tick(0.25, 0, {kPlayer});
+                for (const auto& c : e.TakeChanges()) {
+                    if (c.id == "calm") published = c.value;
+                }
+            }
+            Check(published == 50, "the target itself is published: " + Num(published));
+            Check(Get(e, "follow") > 49.9 && Get(e, "follow") < 50, "a target that can move is followed smoothly: " + Num(Get(e, "follow")));
+        }
         FakeHost host;
         Engine e(host);
         Define(e, Parse("p", R"({"range": [0, 100], "thresholds": [50], "rules": [{"while": true, "rate": 0.1}]})"));
@@ -713,6 +730,13 @@ namespace {
         const auto with = NoAnswer(ParseRequest(R"([20, "x", 12.5])", '$'), 0, "why");
         Check(with["value"] == 12.5 && with["found"] == false && with["error"] == "why", "the fallback is the value");
         Check(NoAnswer(ok, false, "")["value"] == false, "no fallback");
+
+        // The text of an event: SkyrimNet's dialogue events carry the line in "dialogue"
+        Check(EventText(R"({"speaker": "Lydia", "dialogue": "I am sworn to carry your burdens."})") == "I am sworn to carry your burdens.",
+              "the line of a dialogue event");
+        Check(EventText(nlohmann::json{{"text", "a"}, {"dialogue", "b"}}) == "a", "data as an object; \"text\" first");
+        Check(EventText(R"({"text": null, "line": 5, "dialogue": "b"})") == "b", "fields that are no text are passed over");
+        Check(EventText("nonsense").empty() && EventText(nullptr).empty() && EventText("[]").empty(), "no text");
 
         // Dials, typed
         const auto wet = DialAnswer(Parse("wetness", R"({"label": "Wetness", "range": [0, 200], "unit": "%"})"), 50.126);

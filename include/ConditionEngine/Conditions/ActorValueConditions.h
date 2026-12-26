@@ -14,6 +14,7 @@ namespace ConditionEngine {
         ActorValueCondition(const std::string& avName, float value, ComparisonOperator op, bool usePercent = false);
         
         bool Evaluate(const EvaluationContext& context) const override;
+        TriResult EvaluateTri(const EvaluationContext& context) const override;
         ValueResult ReadValue(const EvaluationContext& context) const override;
         std::string GetDescription() const override;
         nlohmann::json ToJson() const override;

@@ -60,13 +60,13 @@ namespace ConditionEngine {
             const auto classed = [&](Flag flag, std::uint8_t assumedFlag) {
                 return assumed ? (assumed->flags & assumedFlag) != 0 : currentWeather->data.flags.any(flag);
             };
-            if (weatherName == "Clear" || weatherName == "Pleasant")
+            if (IEquals(weatherName, "Clear") || IEquals(weatherName, "Pleasant"))
                 matches = classed(Flag::kPleasant, Weather::Record::kPleasant);
-            else if (weatherName == "Cloudy")
+            else if (IEquals(weatherName, "Cloudy"))
                 matches = classed(Flag::kCloudy, Weather::Record::kCloudy);
-            else if (weatherName == "Rainy" || weatherName == "Rain")
+            else if (IEquals(weatherName, "Rainy") || IEquals(weatherName, "Rain"))
                 matches = classed(Flag::kRainy, Weather::Record::kRainy);
-            else if (weatherName == "Snowy" || weatherName == "Snow")
+            else if (IEquals(weatherName, "Snowy") || IEquals(weatherName, "Snow"))
                 matches = classed(Flag::kSnow, Weather::Record::kSnow);
             else if (auto test = ProfileTest(weatherName)) {
                 if (assumed) {

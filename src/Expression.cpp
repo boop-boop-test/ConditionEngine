@@ -1,4 +1,6 @@
 #include "ConditionEngine/Expression.h"
+#include "ConditionEngine/Conditions/LogicalConditions.h"
+#include "ConditionEngine/Conditions/UnbuiltCondition.h"
 #include "ConditionEngine/Registry.h"
 #include "ConditionEngine/Values/ValueNodes.h"
 
@@ -752,11 +754,35 @@ namespace ConditionEngine::Expression {
         }
     }
 
+    namespace {
+        // A part that can never be built as it is written (one that waits for its ${parameter} is no mistake)
+        const UnbuiltCondition* FindUnbuilt(const Condition& condition) {
+            if (const auto* unbuilt = dynamic_cast<const UnbuiltCondition*>(&condition)) {
+                return unbuilt->WaitsForParameter() ? nullptr : unbuilt;
+            }
+            if (const auto* group = dynamic_cast<const LogicalCondition*>(&condition)) {
+                for (const auto& child : group->GetChildren()) {
+                    if (const auto* found = child ? FindUnbuilt(*child) : nullptr) return found;
+                }
+            }
+            return nullptr;
+        }
+    }
+
     std::unique_ptr<Condition> Compile(std::string_view source, ParseError* error) {
         auto tree = ParseToJson(source, error);
         if (!tree) return nullptr;
-        auto condition = Condition::FromJson(*tree);
-        if (!condition && error) *error = ParseError{"Condition could not be built from the expression", 0};
+        std::string why;
+        auto condition = Registry::Get().Create(*tree, &why);
+        if (condition) {
+            if (const auto* broken = FindUnbuilt(*condition)) {
+                why = broken->Reason();
+                condition.reset();
+            }
+        }
+        if (!condition && error) {
+            *error = ParseError{why.empty() ? "Condition could not be built from the expression" : why, 0};
+        }
         return condition;
     }
 

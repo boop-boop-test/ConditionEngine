@@ -1,4 +1,5 @@
 #include "GameHost.h"
+#include "../ApiInternal.h"
 #include "CEApi.h"
 
 #include <atomic>
@@ -130,9 +131,10 @@ namespace ConditionEngine::Dials {
     std::optional<bool> GameHost::Evaluate(Handle condition, ActorKey actor) {
         auto* a = ActorOf(actor);
         if (!a) return std::nullopt;
-        const auto r = CE::Get().Evaluate(condition, a);
-        if (r < 0) return std::nullopt;
-        return r != 0;
+        // "Cannot tell" is not "false": a "when" rule would fire on the first real answer after a load
+        const auto decision = ApiInternal::Decide(condition, a);
+        if (!decision || !decision->result.Decided()) return std::nullopt;
+        return decision->result.state == TriState::True;
     }
 
     std::optional<double> GameHost::EvaluateValue(Handle value, ActorKey actor) {

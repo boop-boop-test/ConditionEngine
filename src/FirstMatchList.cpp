@@ -123,48 +123,56 @@ namespace ConditionEngine {
     }
 
     int FirstMatchList::ScanFrom(std::size_t first, const EvaluationContext& context) {
+        blocked_ = -1;
         for (std::size_t i = first; i < rules_.size(); ++i) {
             const auto r = Evaluate(i, context);
             if (r.state == TriState::True) return static_cast<int>(i);
-            if (r.state == TriState::Pending) return -1;  // cannot tell which rule wins yet
+            if (r.state == TriState::Pending) {
+                blocked_ = static_cast<int>(i);  // cannot tell which rule wins yet
+                return -1;
+            }
         }
         return -1;
     }
 
     int FirstMatchList::EvaluateAll(const EvaluationContext& context) {
         const int previous = winner_;
-        for (std::size_t i = 0; i < rules_.size(); ++i) {
-            const auto r = Evaluate(i, context);
-            if (r.state == TriState::True) {
-                winner_ = static_cast<int>(i);
-                return winner_;
-            }
-            if (r.state == TriState::Pending) {
-                // Hold the previous winner below this rule if it still holds
-                if (previous > static_cast<int>(i) && Evaluate(static_cast<std::size_t>(previous), context).state == TriState::True) {
-                    winner_ = previous;
-                } else {
-                    winner_ = -1;
-                }
-                return winner_;
-            }
+        winner_ = ScanFrom(0, context);
+        // Hold the previous winner below the undecided rule if it still holds
+        if (winner_ < 0 && blocked_ >= 0 && previous > blocked_ &&
+            Evaluate(static_cast<std::size_t>(previous), context).state == TriState::True) {
+            winner_ = previous;
         }
-        winner_ = -1;
         return winner_;
     }
 
     int FirstMatchList::EvaluateChanged(const EvaluationContext& context, EventDependency changed,
                                         const std::set<std::string>* keys) {
+        // 1. Rules above the winner that the change touches. The rules below an undecided one were not read, so
+        //    they are not looked at before it is decided, and all of them are read when it is.
         const std::size_t limit = winner_ < 0 ? rules_.size() : static_cast<std::size_t>(winner_);
-        // 1. Rules above the winner that the change touches
         for (std::size_t i = 0; i < limit; ++i) {
-            if (!Touched(i, changed, keys)) continue;
+            const bool blocker = static_cast<int>(i) == blocked_;
+            if (!Touched(i, changed, keys)) {
+                if (blocker) break;
+                continue;
+            }
             const auto r = Evaluate(i, context);
             if (r.state == TriState::True) {
                 winner_ = static_cast<int>(i);
+                blocked_ = -1;
                 return winner_;
             }
-            if (r.state == TriState::Pending) return winner_;  // hold
+            if (r.state == TriState::Pending) {
+                blocked_ = static_cast<int>(i);
+                break;
+            }
+            if (!blocker) continue;
+            const int held = winner_;
+            winner_ = ScanFrom(i + 1, context);
+            if (winner_ >= 0 || blocked_ < 0) return winner_;
+            winner_ = held > blocked_ ? held : -1;
+            break;
         }
         if (winner_ < 0) return winner_;
 
@@ -174,8 +182,8 @@ namespace ConditionEngine {
         const auto r = Evaluate(w, context);
         if (r.state == TriState::True || r.state == TriState::Pending) return winner_;
 
-        // 3. It turned false: the next true rule below it
-        winner_ = ScanFrom(w + 1, context);
+        // 3. It turned false: the next true rule below it, or from an undecided rule above it if there is one
+        winner_ = ScanFrom(blocked_ >= 0 ? static_cast<std::size_t>(blocked_) : w + 1, context);
         return winner_;
     }
 

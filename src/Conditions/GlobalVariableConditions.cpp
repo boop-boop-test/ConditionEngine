@@ -28,8 +28,12 @@ namespace ConditionEngine {
     }
 
     bool GlobalVariableCondition::Evaluate(const EvaluationContext& context) const {
+        return EvaluateTri(context).state == TriState::True;
+    }
+
+    TriResult GlobalVariableCondition::EvaluateTri(const EvaluationContext& context) const {
         const auto current = ReadValue(context);
-        return current.Ok() && CompareFloat(static_cast<float>(current.value), targetValue, operation);
+        return TriResult::From(current, CompareFloat(static_cast<float>(current.value), targetValue, operation));
     }
 
     std::string GlobalVariableCondition::GetDescription() const {

@@ -81,4 +81,7 @@ namespace ConditionEngine {
     // host readiness) the way Condition::EvaluateAvailable does for conditions.
     ValueResult ReadValueAvailable(const Value& value, const EvaluationContext& context);
 
+    // Forgets the last good values that "graceSeconds" keeps (a game load: they belong to the other save)
+    void ClearLastGoodValues();
+
 } // namespace ConditionEngine

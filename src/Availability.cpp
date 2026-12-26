@@ -114,6 +114,12 @@ namespace ConditionEngine {
         const auto type = Lower(node.value("type", std::string()));
         AvailabilityStatus result;
         if (type == "math") {
+            // orElse gives its backup when the first part cannot be read: one of the two is enough
+            if (Lower(node.value("operator", std::string())) == "orelse" && node.contains("args") && node["args"].is_array() &&
+                node["args"].size() == 2) {
+                if (CheckValueNode(node["args"][0], names, depth + 1).Ready()) return result;
+                return CheckValueNode(node["args"][1], names, depth + 1);
+            }
             if (node.contains("args") && node["args"].is_array()) {
                 for (const auto& arg : node["args"]) Merge(result, CheckValueNode(arg, names, depth + 1));
             }
@@ -130,10 +136,10 @@ namespace ConditionEngine {
                 if (auto providers = Registry::Get().ProvidersOf(name); !providers.empty()) {
                     // Combined: available when any source (or its own expression) is
                     AvailabilityStatus none{AvailabilityState::Unavailable, ""};
-                    bool any = false;
+                    bool any = def->pushed;  // a push answers before the sources; whether there is one is known when it is read
                     for (const auto& source : providers) {
                         auto status = CheckValueNode(json{{"type", "NamedValue"}, {"name", source->name}}, names, depth + 1);
-                        if (status.Ready()) {
+                        if (any || status.Ready()) {
                             any = true;
                             break;
                         }
