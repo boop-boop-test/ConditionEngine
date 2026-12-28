@@ -1,4 +1,5 @@
 #include "ConditionEngine/Availability.h"
+#include "ConditionEngine/Forms.h"
 #include "ConditionEngine/Registry.h"
 #include "ConditionEngine/Conditions/CallbackCondition.h"
 #include "ConditionEngine/Stats.h"
@@ -262,6 +263,7 @@ namespace ConditionEngine {
         add(data->GetLoadedMods(), data->GetLoadedModCount());
         add(data->GetLoadedLightMods(), data->GetLoadedLightModCount());
         SetLoadedPlugins(plugins);
+        Forms::RefreshPluginCache();
     }
 
     std::uint64_t Availability::Revision() const { return revision_.load(std::memory_order_acquire); }

@@ -1,6 +1,7 @@
 #include "GameHost.h"
 #include "../ApiInternal.h"
 #include "CEApi.h"
+#include "ConditionEngine/Forms.h"
 
 #include <atomic>
 #include <charconv>
@@ -65,10 +66,12 @@ namespace ConditionEngine::Dials {
             }
             auto* data = RE::TESDataHandler::GetSingleton();
             if (!id || !data) return nullptr;
-            const auto* file = data->LookupModByName(plugin);
+            const auto* file = Forms::LookupLoadedMod(plugin);
             if (!file) return nullptr;
-            const std::uint32_t local = file->IsLight() ? (*id & 0xFFF) : (*id & 0xFFFFFF);
-            return data->LookupForm(local, plugin);
+            const std::uint32_t formId = file->IsLight()
+                                             ? (0xFE000000u | (static_cast<std::uint32_t>(file->GetSmallFileCompileIndex()) << 12) | (*id & 0xFFFu))
+                                             : ((static_cast<std::uint32_t>(file->GetCompileIndex()) << 24) | (*id & 0x00FFFFFFu));
+            return RE::TESForm::LookupByID(formId);
         }
         if (auto id = ParseHex(text); id && (text.starts_with("0x") || text.starts_with("0X"))) {
             return RE::TESForm::LookupByID(*id);

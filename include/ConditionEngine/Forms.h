@@ -13,6 +13,13 @@ namespace ConditionEngine::Forms {
     // Resolve a form string to a form. Returns nullptr when it cannot be resolved.
     RE::TESForm* ParseFormString(const std::string& str);
 
+    // O(1) case-insensitive lookup of a loaded plugin (full or light) by filename.
+    // Falls back to TESDataHandler's list scan only before loaded mods are available.
+    const RE::TESFile* LookupLoadedMod(std::string_view modName);
+
+    // Rebuild the loaded-plugin cache from TESDataHandler (called on kDataLoaded / load).
+    void RefreshPluginCache();
+
     // Resolve any form reference: "player"/"PlayerRef", a form string, a raw hex
     // FormID ("0x14") or an editor ID. Editor IDs only resolve for form types the
     // game keeps editor IDs for (keywords, races, globals, cells, worldspaces,

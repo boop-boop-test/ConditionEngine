@@ -5,6 +5,9 @@
 #include "ConditionEngine/Condition.h"
 #include "ConditionEngine/Common.h"
 
+#include <atomic>
+#include <cstdint>
+
 namespace ConditionEngine {
 
     // Script value condition - reads a Papyrus script property value at runtime
@@ -42,6 +45,8 @@ namespace ConditionEngine {
         std::string targetValue;
         ComparisonOperator operation;
         std::string form;      // empty = the actor
+        mutable std::atomic<RE::TESForm*>  cachedOwner_{nullptr};
+        mutable std::atomic<std::uint64_t> ownerRevision_{~0ull};
     };
 
 } // namespace ConditionEngine

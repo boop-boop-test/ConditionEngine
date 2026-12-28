@@ -5,6 +5,9 @@
 #include "ConditionEngine/Condition.h"
 #include "ConditionEngine/Common.h"
 
+#include <memory>
+#include <shared_mutex>
+
 namespace ConditionEngine {
 
     // Interior/Exterior condition - simple cell-based check
@@ -79,9 +82,13 @@ namespace ConditionEngine {
         std::vector<std::string> keywords;
         bool matchAny;
         
-        // Each keyword as an editor ID: a form string is looked up, a name stays as it is
-        std::vector<std::string> EditorIds() const;
+        // Each keyword as an editor ID: a form string is looked up, a name stays as it is (cached per availability revision)
+        std::shared_ptr<const std::vector<std::string>> EditorIds() const;
         static bool HasLocationKeyword(RE::BGSLocation* location, const std::string& keywordName);
+
+        mutable std::shared_mutex idsMutex_;
+        mutable std::uint64_t idsRevision_ = ~0ull;
+        mutable std::shared_ptr<const std::vector<std::string>> cachedIds_;
     };
 
     // Legacy LocationCondition - kept for backward compatibility with existing saves

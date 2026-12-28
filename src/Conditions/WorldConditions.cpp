@@ -160,9 +160,7 @@ namespace ConditionEngine {
     PluginLoadedCondition::PluginLoadedCondition(std::string plugin) : plugin_(std::move(plugin)) {}
 
     bool PluginLoadedCondition::Evaluate(const EvaluationContext&) const {
-        auto* data = RE::TESDataHandler::GetSingleton();
-        if (!data || plugin_.empty()) return false;
-        return data->LookupLoadedModByName(plugin_) || data->LookupLoadedLightModByName(plugin_);
+        return !plugin_.empty() && Forms::LookupLoadedMod(plugin_) != nullptr;
     }
 
     // ============================================================================

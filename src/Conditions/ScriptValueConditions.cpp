@@ -1,4 +1,5 @@
 #include "ConditionEngine/Conditions/ScriptValueConditions.h"
+#include "ConditionEngine/Availability.h"
 #include "ConditionEngine/Condition.h"
 #include "ConditionEngine/Conditions/CompareCondition.h"
 #include "ConditionEngine/EvaluationContext.h"
@@ -23,7 +24,19 @@ namespace ConditionEngine {
         // The object the script is bound to: the actor, or the configured form (e.g. a quest)
         RE::TESForm* owner = nullptr;
         if (!form.empty()) {
-            owner = Forms::LookupAny(form);
+            if (form.ends_with(".FF")) {
+                owner = Forms::LookupAny(form);
+            } else {
+                owner = cachedOwner_.load(std::memory_order_acquire);
+                if (!owner) {
+                    const auto rev = Availability::Get().Revision();
+                    if (ownerRevision_.load(std::memory_order_acquire) != rev) {
+                        owner = Forms::LookupAny(form);
+                        if (owner) cachedOwner_.store(owner, std::memory_order_release);
+                        ownerRevision_.store(rev, std::memory_order_release);
+                    }
+                }
+            }
             if (!owner) {
                 error = "form not found: " + form;
                 return nullptr;

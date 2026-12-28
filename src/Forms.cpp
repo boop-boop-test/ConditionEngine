@@ -1,8 +1,72 @@
 #include "ConditionEngine/Forms.h"
 
+#include <cctype>
 #include <format>
+#include <shared_mutex>
 
 namespace ConditionEngine::Forms {
+
+    namespace {
+        std::shared_mutex                                     g_pluginMutex;
+        std::unordered_map<std::string, const RE::TESFile*>   g_pluginCache;
+        bool                                                  g_pluginCacheReady = false;
+
+        std::string LowerAscii(std::string_view s) {
+            std::string out;
+            out.reserve(s.size());
+            for (const unsigned char c : s) out.push_back(static_cast<char>(std::tolower(c)));
+            return out;
+        }
+
+        // Caller holds unique_lock on g_pluginMutex.
+        bool PopulatePluginCacheLocked(const RE::TESDataHandler* data) {
+            if (!data) return false;
+            const auto add = [&](const RE::TESFile* const* files, std::size_t count) {
+                for (std::size_t i = 0; files && i < count; ++i) {
+                    if (files[i]) g_pluginCache[LowerAscii(files[i]->GetFilename())] = files[i];
+                }
+            };
+            const std::size_t fullCount  = data->GetLoadedModCount();
+            const std::size_t lightCount = data->GetLoadedLightModCount();
+            if (fullCount == 0 && lightCount == 0) return false;
+            g_pluginCache.clear();
+            g_pluginCache.reserve(fullCount + lightCount);
+            add(data->GetLoadedMods(), fullCount);
+            add(data->GetLoadedLightMods(), lightCount);
+            g_pluginCacheReady = true;
+            return true;
+        }
+    }
+
+    void RefreshPluginCache() {
+        const auto* data = RE::TESDataHandler::GetSingleton();
+        std::unique_lock lock(g_pluginMutex);
+        PopulatePluginCacheLocked(data);
+    }
+
+    const RE::TESFile* LookupLoadedMod(std::string_view modName) {
+        if (modName.empty()) return nullptr;
+        const auto key = LowerAscii(modName);
+        {
+            std::shared_lock lock(g_pluginMutex);
+            if (g_pluginCacheReady) {
+                const auto it = g_pluginCache.find(key);
+                return it != g_pluginCache.end() ? it->second : nullptr;
+            }
+        }
+        auto* data = RE::TESDataHandler::GetSingleton();
+        if (!data) return nullptr;
+        {
+            std::unique_lock lock(g_pluginMutex);
+            if (g_pluginCacheReady || PopulatePluginCacheLocked(data)) {
+                const auto it = g_pluginCache.find(key);
+                return it != g_pluginCache.end() ? it->second : nullptr;
+            }
+        }
+        // Fallback before kDataLoaded when loaded mod arrays are not populated yet
+        if (const auto* full = data->LookupLoadedModByName(modName)) return full;
+        return data->LookupLoadedLightModByName(modName);
+    }
 
     bool IsFormString(const std::string& str) {
         if (str.size() < 4 || str.find('|') == std::string::npos) return false;
@@ -43,7 +107,7 @@ namespace ConditionEngine::Forms {
         auto* dataHandler = RE::TESDataHandler::GetSingleton();
         if (!dataHandler) return nullptr;
 
-        const RE::TESFile* file = dataHandler->LookupModByName(mod);
+        const RE::TESFile* file = LookupLoadedMod(mod);
         if (!file) {
             SKSE::log::warn("ConditionEngine: plugin not loaded for form string '{}'", str);
             return nullptr;
